@@ -1,7 +1,7 @@
 # The boot script of a root slot, run by U-Boot's RAUC bootmeth (uboot.fragment), which
 # chose the slot, counted the try, and set devtype, devnum and distro_rootpart. The kernel
-# arguments stay in the slot's own extlinux.conf, which Settings > ADVANCED > BOOT
-# MESSAGES changes and an update points at its own partition.
+# arguments stay in the slot's own extlinux.conf, which an update
+# points at its own partition.
 
 # Which device this is: one image serves every H700 device, and nothing before Linux
 # tells them apart. device.txt on ART-BOOT (partition 1) names it, as one line such as

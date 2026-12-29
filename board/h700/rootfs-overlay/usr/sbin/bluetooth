@@ -33,7 +33,7 @@ find_chip() {
 case "$1" in
 on)
 	find_chip
-	# The launcher turns it on each time it starts.
+	# The menu turns it on each time Meet is opened.
 	pidof bluetoothd > /dev/null && exit 0
 	radio 0
 	/etc/init.d/dbus-daemon start

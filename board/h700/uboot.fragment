@@ -31,7 +31,7 @@ CONFIG_DRAM_SUNXI_LPDDR3_TPR11=0x10131113
 CONFIG_DRAM_SUNXI_LPDDR3_TPR12=0x0f0e0e0f
 CONFIG_DRAM_SUNXI_LPDDR3_VOLT=1200
 
-# A/B root slots with fallback (docs/features.md, "Updates over Wi-Fi"). RAUC's bootmeth
+# A/B root slots with fallback (boot_ok.py). RAUC's bootmeth
 # boots the first slot in BOOT_ORDER with tries left, counting each try down in the
 # environment; Linux puts the count back once it has started. After 3 failed tries the
 # other slot boots. Each slot is its own boot partition: slot A is partition 2, B is 3.
@@ -40,7 +40,7 @@ CONFIG_BOOTMETH_RAUC_BOOT_ORDER="A B"
 CONFIG_BOOTMETH_RAUC_PARTITIONS="2,2 3,3"
 CONFIG_BOOTMETH_RAUC_DEFAULT_TRIES=3
 CONFIG_BOOTMETH_RAUC_RESET_ALL_ZERO_TRIES=y
-# The environment holds the count, in two copies on TETSU-BOOT (partition 1), written in
+# The environment holds the count, in two copies on ART-BOOT (partition 1), written in
 # turn, so a power cut while one is written leaves the other. The default ":auto" would
 # be the bootable partition, the ext4 root, where saving fails.
 CONFIG_ENV_FAT_DEVICE_AND_PART=":1"

@@ -19,7 +19,7 @@ TOOLCHAIN_OUTPUT := $(CURDIR)/output-toolchain
 TOOLCHAIN_GCC := $(TOOLCHAIN_OUTPUT)/host/bin/aarch64-buildroot-linux-gnu-gcc
 BR_TOOLCHAIN := $(MAKE) -C $(BUILDROOT_DIR) O=$(TOOLCHAIN_OUTPUT) BR2_EXTERNAL=$(CURDIR) BR2_DL_DIR=$(CURDIR)/dl
 
-.PHONY: all config toolchain menuconfig linux-menuconfig savedefconfig clean preview legal-info
+.PHONY: all config toolchain menuconfig linux-menuconfig savedefconfig clean legal-info
 
 all: $(OUTPUT)/.config $(TOOLCHAIN_GCC)
 	$(BR)
@@ -50,7 +50,7 @@ $(BUILDROOT_STAMP): $(BUILDROOT_TARBALL) $(BUILDROOT_PATCHES)
 	$(BUILDROOT_DIR)/support/scripts/apply-patches.sh $(BUILDROOT_DIR) patches/buildroot
 	touch $@
 
-# The sources and licences a release must offer (docs/developer/releases.md): the board's
+# The sources and licences a release must offer: the board's
 # in output/legal-info, and the toolchain's (glibc and GCC's runtime libraries, which the
 # image carries) in output-toolchain/legal-info, as the board build only sees it as an
 # external toolchain. Needs a finished build.
@@ -58,10 +58,6 @@ legal-info: $(OUTPUT)/.config
 	$(BR) legal-info
 	$(BR_TOOLCHAIN) toolchain_a53_defconfig
 	$(BR_TOOLCHAIN) legal-info
-
-# Renders the launcher's home screen on this PC, without the device
-preview:
-	cargo run --release --manifest-path src/launcher/Cargo.toml -- --preview launcher-preview.ppm
 
 # Keeps the toolchain (output-toolchain/) and the compiler cache (ccache/)
 clean:

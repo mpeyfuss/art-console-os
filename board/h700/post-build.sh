@@ -49,11 +49,10 @@ fi
 # revision that SYSTEM info shows, and VERSION_ID, the Buildroot release, are kept.
 sed -i -e 's/^NAME=.*/NAME="Art Console"/' -e 's/^ID=.*/ID=art-console\nID_LIKE=buildroot/' \
 	-e 's/^PRETTY_NAME=.*/PRETTY_NAME="Art Console"/' usr/lib/os-release
-# BUILD_ID, the build's time in UTC, tells an update from the system it replaces
-# (scripts/make-update.sh puts the same in the update's manifest).
+# BUILD_ID, the build's time in UTC, tells one build from another.
 sed -i '/^BUILD_ID=/d' usr/lib/os-release
 echo "BUILD_ID=$(date -u +%Y%m%d-%H%M%S)" >> usr/lib/os-release
-# A release build (ART_RELEASE=1, set by .github/workflows/release.yml for a tag) says
+# A release build (ART_RELEASE=1) says
 # so here, and S50dropbear then allows no empty root password; root's
 # is locked until one is set.
 sed -i '/^VARIANT_ID=/d; /^VARIANT=/d' usr/lib/os-release

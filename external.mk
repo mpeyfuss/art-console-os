@@ -1,7 +1,7 @@
 include $(sort $(wildcard $(BR2_EXTERNAL_TETSU_PATH)/package/*/*.mk))
 
-# The boot logo, shown centred until the launcher starts. It is a plain-text PPM,
-# made with `launcher --preview-splash`, because the kernel's converter reads no other.
+# The boot logo, shown centred until the menu starts. It is a plain-text PPM, because the
+# kernel's converter reads no other.
 define TETSU_BOOT_LOGO
 	cp $(BR2_EXTERNAL_TETSU_PATH)/board/h700/logo.ppm \
 		$(LINUX_DIR)/drivers/video/logo/logo_linux_clut224.ppm

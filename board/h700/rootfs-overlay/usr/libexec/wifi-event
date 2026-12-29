@@ -3,8 +3,7 @@
 # (S42wifi) runs it with the interface and CONNECTED or DISCONNECTED; REFRESH applies a
 # changed setting to the network connected now, if any.
 #
-# A network's IP settings are in its id_str in wpa_supplicant.conf, which the launcher
-# writes (Settings > WI-FI, a network's page), such as
+# A network's IP settings are in its id_str in wpa_supplicant.conf, such as
 #   ip=static;address=192.168.1.50/24;gateway=192.168.1.1;dns=1.1.1.1,9.9.9.9
 # Without ip=static the address comes from DHCP, and dns= replaces the servers it gives.
 # A static address without dns= asks the gateway.

@@ -3,13 +3,7 @@
 /output/
 /output-toolchain/
 /ccache/
-/launcher-preview.ppm
-/src/launcher/target/
-/muos-boot0.bin
 __pycache__/
-/node_modules/
-/docs/.vitepress/cache/
-/docs/.vitepress/dist/
 
 # Local Claude Code memory: imports .claude/device-notes.md
 /CLAUDE.local.md

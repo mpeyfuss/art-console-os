@@ -4,7 +4,7 @@
 #   wpa_passphrase 'name' 'password' >> /userdata/system/wpa_supplicant.conf
 # then restart this script. wpa_cli can also add networks; update_config saves them.
 #
-# Settings > WI-FI can turn it off (wifi=off in settings.txt) and choose the country.
+# /userdata/system/settings.txt can turn it off (wifi=off) and set the country (wifi_country=US).
 # wpa_cli -a runs /usr/libexec/wifi-event as networks connect, which gives each its
 # address: by DHCP, or the network's own settings.
 

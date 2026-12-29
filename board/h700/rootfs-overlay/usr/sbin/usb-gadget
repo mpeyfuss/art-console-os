@@ -1,6 +1,6 @@
 #!/bin/sh
-# The USB-C port: the console as a network adapter, for the owner page and SSH. The same as
-# device/usb/boot-custom.sh in art-console, which finds the console by this address.
+# The USB-C port: the console as a network adapter, for the owner page and SSH. art-console
+# knows it by the start of these addresses (page/server.py and tools/console.py).
 # A development build also has a serial console on it.
 G=/sys/kernel/config/usb_gadget/art-console
 

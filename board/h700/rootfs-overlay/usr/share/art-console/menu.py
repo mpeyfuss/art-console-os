@@ -166,7 +166,7 @@ class Screen:
 
 
 class Reload:
-    """The owner page asks for this after changing the art. It's the address EmulationStation had."""
+    """The owner page asks for this after changing the art. page/server.py has the address."""
 
     def __init__(self):
         self.wanted = threading.Event()

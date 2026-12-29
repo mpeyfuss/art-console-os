@@ -28,7 +28,8 @@ or `docker/build.sh uboot-dirclean`.
 - `board/h700/rootfs-overlay/etc/init.d/`: what starts, in order.
 - `board/h700/patches/linux/0023-*`: the RG SP.
 - `configs/common.config`, `board/h700/buildroot.config`: the programs in it, and every version.
-- `docker/content.sh`: collects the games, Meet, fonts and owner page from art-console.
+- `docker/content.sh`: collects the games, Meet, fonts and owner page from art-console. The version is
+  art-console's, from its last tag.
 
 ## The card
 
@@ -43,5 +44,5 @@ Writing the image to a card again keeps what's on `ART-DATA`.
 ## Before selling one
 
 - Build with `ART_RELEASE=1`. Any other build lets root in over USB without a password.
-- Updates aren't done: the owner page's updates are for the Batocera version.
+- There are no updates yet, other than writing the card again. The second system partition is for them.
 - `make legal-info` collects the licenses and source we have to offer buyers.

@@ -14,9 +14,9 @@ copy --exclude /version "$from/build/page/" "$to/page/"
 	git -C "$from" describe --tags --match 'v[0-9]*' --dirty=+ | sed 's/^v//'
 	git -C "$from" log -1 --format=%ct
 } >"$to/page/version"
-copy "$from/theme/fonts/" "$to/fonts/"
+copy "$from/fonts/" "$to/fonts/"
 copy "$from/build/not-xcopy/not-xcopy" "$to/games/"
 cp "$from/games/not-xcopy/not xcopy.pygame" "$from"/games/meet/*.pygame "$to/games/"
 copy --exclude /fonts/ --exclude /you.png "$from/games/meet/meet/" "$to/games/meet/"
-cp "$from"/theme/fonts/{HostGrotesk-SemiBold,HostGrotesk-Regular,GeistMono-Regular}.ttf "$to/games/meet/fonts/"
+cp "$from"/fonts/{HostGrotesk-SemiBold,HostGrotesk-Regular,GeistMono-Regular}.ttf "$to/games/meet/fonts/"
 du -sh content

@@ -5,6 +5,9 @@ start)
 	mkdir -p /run/art-console
 	# The menu draws over the logo, so keep it for the way out
 	[ -e /run/art-console/logo ] || cat /dev/fb0 > /run/art-console/logo
+	# The picture beside Edit, until Meet makes the owner's. A new system doesn't have it.
+	meet=/usr/share/art-console/games/meet
+	[ -e "$meet/you.png" ] || python3 -B "$meet/cover.py" /userdata/saves/pygame/meet.save.json
 	setsid /usr/share/art-console/menu.sh < /dev/null > /var/log/menu.log 2>&1 &
 	;;
 stop)

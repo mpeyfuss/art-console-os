@@ -33,6 +33,9 @@ docker run --rm --name art-os-build -e ART_RELEASE="${ART_RELEASE:-}" -v art-con
 	run() { "$@" >>"$log" 2>&1 || { grep -E "^>>>|rror" "$log" | tail -25; tail -40 "$log"; exit 1; }; }
 	: >"$log"
 	tidy
+	# Buildroot copies our files over the last build and never removes any, so a game that was
+	# renamed would stay in the image
+	rm -rf output/target/usr/share/art-console
 	run make config
 	for target in "$@"; do
 		run br "$target"

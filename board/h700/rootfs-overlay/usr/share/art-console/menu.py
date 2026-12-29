@@ -72,7 +72,7 @@ def sections():
     art = read_art()
     count = sum(item.file.name != EMPTY for item in art)
     games = [
-        Item("not xcopy", GAMES / "not xcopy.pygame", GAMES / "not-xcopy/cover.png", "Art Console", "2026", "Game"),
+        Item("name that xcopy", GAMES / "name that xcopy.pygame", GAMES / "name-that-xcopy/cover.png", "Art Console", "2026", "Game"),
     ]
     meet = [
         Item("Shake hands", GAMES / "shake hands.pygame", GAMES / "meet/cover.png", "Art Console", "2026", "Friends", True),

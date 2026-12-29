@@ -11,8 +11,9 @@ git show 84860ba:docs/features.md
 
 ## On the RG SP
 
-- **Sleep** is `s2idle`, because TF-A has no deep sleep. It uses about 5% of the battery an hour
-  (44% in 8.4 hours, 2026-12-29), so `keys.py` turns the console off after an hour of it.
+- **Sleep** is `s2idle`, because TF-A has no deep sleep. It used 44% of the battery in
+  8.4 hours, and then 15% in a test of about an hour that ended with the console off (both
+  2026-12-29; why the second was faster is unknown). So `keys.py` turns it off after 15 minutes.
   An alarm wakes it: `echo +60 > /sys/class/rtc/rtc0/wakealarm`.
 - **Logs are in memory.** `/var/log` is lost when the console turns off, so read it first.
 - **The serial console** is on the same cable as the network, in a development build:

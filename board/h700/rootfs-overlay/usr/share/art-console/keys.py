@@ -2,8 +2,8 @@
 
 The menu, the games and Meet all read a keyboard, so this turns the buttons into one. Volume
 changes the volume, and Menu with volume the brightness. Menu with Start closes what's open.
-Closing the lid sleeps until it's opened. Sleep still uses about 5% of the battery an hour,
-because the chip's firmware has no deep sleep, so after an hour of it the console turns off.
+Closing the lid sleeps until it's opened. Sleep still uses 5% of the battery an hour or more,
+because the chip's firmware has no deep sleep, so after 15 minutes of it the console turns off.
 It also turns off when the battery is nearly empty.
 """
 
@@ -44,8 +44,7 @@ EVIOCGSW = 0x8008451B  # which switches are on, as 8 bytes
 BATTERY = Path("/sys/class/power_supply/axp20x-battery")
 ALARM = Path("/sys/class/rtc/rtc0/wakealarm")
 # In seconds
-OFF_AFTER = 60 * 60  # asleep on battery
-LOOK_EVERY = 15 * 60  # at the battery, while asleep
+OFF_AFTER = 15 * 60  # asleep on battery
 GIVE_UP = 5 * 60  # when it can't get to sleep on battery
 TICK = 10  # between looks at the battery and lid, while awake
 STARTING = 60  # after a start, before a lid that was already closed counts
@@ -184,7 +183,7 @@ def sleep_until_open(lid):
             power_off("the battery is empty")
         # Every time, because Wi-Fi may have started since the last
         was_on = leave_wifi() or was_on
-        set_alarm(min(max(off_at - since_boot(), 0), LOOK_EVERY))
+        set_alarm(max(off_at - since_boot(), 0))
         if not closed(lid):  # opened during the above
             break
         if write("/sys/power/state", "freeze"):

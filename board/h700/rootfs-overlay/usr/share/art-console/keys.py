@@ -2,10 +2,13 @@
 
 The menu, the games and Meet all read a keyboard, so this turns the buttons into one. Volume
 changes the volume, and Menu with volume the brightness. Menu with Start closes what's open.
-Closing the lid sleeps until it's opened.
+Closing the lid sleeps until it's opened. Sleep still uses about 5% of the battery an hour,
+because the chip's firmware has no deep sleep, so after an hour of it the console turns off.
+It also turns off when the battery is nearly empty.
 """
 
 import fcntl
+import math
 import os
 import select
 import signal
@@ -38,6 +41,15 @@ KEYS = {
 VOLUME_CONTROL, LOUDEST = "name=Line Out Playback Volume", 31
 STEPS = 10
 EVIOCGSW = 0x8008451B  # which switches are on, as 8 bytes
+BATTERY = Path("/sys/class/power_supply/axp20x-battery")
+ALARM = Path("/sys/class/rtc/rtc0/wakealarm")
+# In seconds
+OFF_AFTER = 60 * 60  # asleep on battery
+LOOK_EVERY = 15 * 60  # at the battery, while asleep
+GIVE_UP = 5 * 60  # when it can't get to sleep on battery
+TICK = 10  # between looks at the battery and lid, while awake
+STARTING = 60  # after a start, before a lid that was already closed counts
+EMPTY_PERCENT, EMPTY_MICROVOLTS = 3, 3_350_000
 
 
 def write(path, text):
@@ -110,23 +122,86 @@ def leave_wifi():
     return True
 
 
+def since_boot():
+    """In seconds, counting sleep, which time.monotonic() doesn't."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def battery(name):
+    try:
+        return (BATTERY / name).read_text().strip()
+    except OSError:
+        return ""
+
+
+def on_battery():
+    return battery("status") == "Discharging"
+
+
+def empty():
+    """Nearly empty, twice in a row, because hard work makes the voltage dip for a moment."""
+    for again in (True, False):
+        percent, volts = battery("capacity"), battery("voltage_now")
+        low = percent.isdigit() and int(percent) <= EMPTY_PERCENT
+        low = low or (volts.isdigit() and 0 < int(volts) < EMPTY_MICROVOLTS)
+        if not low or not on_battery():
+            return False
+        if again:
+            time.sleep(1)
+    return True
+
+
+def set_alarm(seconds):
+    """Wakes the console from sleep after this long, or never for None."""
+    # A new alarm is refused while there's another
+    if write(ALARM, "0") and seconds is not None:
+        write(ALARM, f"+{max(1, math.ceil(seconds))}")
+
+
+def power_off(why):
+    print(f"turning off: {why}", flush=True)
+    set_alarm(None)
+    write(LIGHT / "bl_power", "0")  # for the logo, if the lid is opened meanwhile
+    subprocess.run(["/sbin/poweroff"], check=False)
+    time.sleep(60)  # the shutdown stops this
+
+
 def sleep_until_open(lid):
-    print("sleeping", flush=True)
-    started = time.clock_gettime(time.CLOCK_BOOTTIME)
+    print(f"sleeping at {battery('capacity')}%", flush=True)
+    started = since_boot()
+    off_at, failing_since, failures, was_on = started + OFF_AFTER, None, 0, False
     write(LIGHT / "bl_power", "4")
-    was_on = leave_wifi()
-    failures = 0
-    while closed(lid) and failures < 5:
-        # Anything can wake it, like the power button in a bag. It sleeps again if it's still closed.
-        if not write("/sys/power/state", "freeze"):
+    # Anything can wake it, like the power button in a bag. It sleeps again if it's still closed.
+    while closed(lid):
+        now = since_boot()
+        if not on_battery():
+            off_at = now + OFF_AFTER
+        elif now >= off_at:
+            power_off(f"asleep for {(now - started) / 60:.0f} min")
+        elif failing_since is not None and now - failing_since >= GIVE_UP:
+            power_off("it can't sleep")
+        elif empty():
+            power_off("the battery is empty")
+        # Every time, because Wi-Fi may have started since the last
+        was_on = leave_wifi() or was_on
+        set_alarm(min(max(off_at - since_boot(), 0), LOOK_EVERY))
+        if not closed(lid):  # opened during the above
+            break
+        if write("/sys/power/state", "freeze"):
+            failing_since = None
+        else:
             failures += 1
+            if failing_since is None:
+                failing_since = since_boot()
             time.sleep(1)
         time.sleep(0.3)
+    set_alarm(None)
     if was_on:
         wifi("reconnect")
     write(LIGHT / "bl_power", "0")
-    minutes = (time.clock_gettime(time.CLOCK_BOOTTIME) - started) / 60
-    print(f"awake after {minutes:.1f} min" + (f", {failures} failed tries" if failures else ""), flush=True)
+    minutes = (since_boot() - started) / 60
+    failed = f", {failures} failed tries" if failures else ""
+    print(f"awake after {minutes:.1f} min at {battery('capacity')}%{failed}", flush=True)
 
 
 def closed(lid):
@@ -175,14 +250,22 @@ def main():
     for device in {d.path: d for d in (pad, volume) if d}.values():
         device.grab()
     menu_held = False
+    look_at = time.monotonic() + TICK
     while True:
-        wait = None if levels.save_at is None else max(0, levels.save_at - time.monotonic())
-        ready, _, _ = select.select(devices, [], [], wait)
+        wait = min(look_at, levels.save_at or look_at) - time.monotonic()
+        ready, _, _ = select.select(devices, [], [], max(0, wait))
         if levels.save_at is not None and time.monotonic() >= levels.save_at:
             levels.save()
+        if time.monotonic() >= look_at:
+            if empty():
+                power_off("the battery is empty")
+            # Closed before this started, so there was no event
+            if lid and since_boot() > STARTING and closed(lid):
+                sleep_until_open(lid)
+            look_at = time.monotonic() + TICK
         for device in ready:
             for event in device.read():
-                if event.type == e.EV_SW and event.code == e.SW_LID and event.value and lid:
+                if event.type == e.EV_SW and event.code == e.SW_LID and event.value and closed(lid):
                     if levels.save_at is not None:
                         levels.save()
                     sleep_until_open(lid)

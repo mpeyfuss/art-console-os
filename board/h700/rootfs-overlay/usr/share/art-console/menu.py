@@ -117,15 +117,21 @@ class Screen:
         pygame.mouse.set_visible(False)
 
     def close(self):
-        """Let go of the screen. The system's own shows until the next program draws, so leave it
-        a copy of this one instead of the startup logo."""
+        """Let go of the screen."""
+        self.leave(self.surface)
+        # A drawing surface that isn't the screen's, to draw what comes next on
+        self.surface = pygame.Surface(SIZE, 0, 32)
+        pygame.display.quit()
+
+    def leave(self, surface):
+        """The system's own screen shows whenever no program has it, so put this picture there
+        instead of the startup logo."""
         try:
             size = Path("/sys/class/graphics/fb0/virtual_size").read_text().strip()
             if size == "%d,%d" % SIZE:
-                Path("/dev/fb0").write_bytes(pygame.image.tobytes(self.surface, "BGRA"))
+                Path("/dev/fb0").write_bytes(pygame.image.tobytes(surface, "BGRA"))
         except OSError as error:
             print("base screen:", error, flush=True)
-        pygame.display.quit()
 
     def text(self, words, face, px, x, y, right=False, width=None):
         """y is the middle of the line."""
@@ -152,7 +158,10 @@ class Screen:
                 new = (max(1, round(image.get_width() * k)), max(1, round(image.get_height() * k)))
                 if new != image.get_size():
                     if image.get_bitsize() < 24:
-                        image = image.convert_alpha()
+                        # Not convert_alpha(), which needs the screen
+                        deep = pygame.Surface(image.get_size(), pygame.SRCALPHA, 32)
+                        deep.blit(image, (0, 0))
+                        image = deep
                     image = pygame.transform.smoothscale(image, new)
                 while len(self.pictures) >= 6:
                     self.pictures.pop(next(iter(self.pictures)))
@@ -303,13 +312,18 @@ class Menu:
         finally:
             SHOWING.unlink(missing_ok=True)
 
-    def see(self, item):
+    def draw_work(self, item):
+        """The work on black. For a video, how it starts."""
         s = self.screen
         s.surface.fill(INK)
-        image = s.picture(item.file, SIZE)
+        file = item.image if item.file.suffix == ".mp4" else item.file
+        image = s.picture(file, SIZE) if file else None
         if image:
             s.surface.blit(image, image.get_rect(center=(360, 240)))
-        s.show()
+
+    def see(self, item):
+        self.draw_work(item)
+        self.screen.show()
         while True:
             event = pygame.event.wait()
             if event.type == pygame.QUIT:
@@ -345,12 +359,24 @@ class Menu:
                     if event.type != ecodes.EV_KEY or event.value != 1:
                         continue
                     if event.code in steps:
+                        self.draw_after(steps[event.code])
                         return steps[event.code]
                     if event.code == ecodes.KEY_A:
                         self.pause(control)
             return 0
 
+        self.draw_work(item)
+        self.screen.show()
         return self.lend_screen(command, buttons) or 0
+
+    def draw_after(self, step):
+        """What comes after a video, on the system's screen, which shows for a moment as it ends."""
+        if step:
+            items = self.sections[self.section][1]
+            self.draw_work(items[(self.at[self.section] + step) % len(items)])
+        else:
+            self.draw_list()
+        self.screen.leave(self.screen.surface)
 
     def pause(self, control):
         try:

@@ -4,7 +4,8 @@
 #   wpa_passphrase 'name' 'password' >> /userdata/system/wpa_supplicant.conf
 # then restart this script. wpa_cli can also add networks; update_config saves them.
 #
-# /userdata/system/settings.txt can turn it off (wifi=off) and set the country (wifi_country=US).
+# It's off in a release build (ART_RELEASE=1), where there's no way to add a network yet.
+# /userdata/system/settings.txt can turn it on or off (wifi=on) and set the country (wifi_country=US).
 # wpa_cli -a runs /usr/libexec/wifi-event as networks connect, which gives each its
 # address: by DHCP, or the network's own settings.
 
@@ -18,7 +19,9 @@ start_wifi() {
 		sleep 0.25
 	done
 	[ -e /sys/class/net/wlan0 ] || { echo "S42wifi: no wlan0" >&2; return 1; }
-	if [ "$(/usr/libexec/setting wifi on)" = off ]; then
+	usual=on
+	grep -q '^VARIANT_ID=release' /etc/os-release && usual=off
+	if [ "$(/usr/libexec/setting wifi "$usual")" = off ]; then
 		ip link set wlan0 down
 		return 0
 	fi

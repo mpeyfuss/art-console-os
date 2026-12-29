@@ -1,0 +1,408 @@
+"""The menu: Art, Games and Meet, and showing the art.
+
+Everything draws straight to the screen, so only one program can have it at a time. The menu
+lets go of it while a game or a video runs, and takes it back afterward.
+"""
+
+import json
+import os
+import select
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+import xml.etree.ElementTree as ET
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import pygame
+
+HERE = Path(__file__).resolve().parent
+RUN = Path(os.environ.get("ART_CONSOLE_RUN", "/run/art-console"))
+USERDATA = Path(os.environ.get("ART_CONSOLE_USERDATA", "/userdata"))
+ART = USERDATA / "roms/art"
+GAMES = HERE / "games"
+EMPTY = "add-your-art.png"  # what the owner page puts in Art when there's none
+
+SIZE = (720, 480)
+PAPER, INK, HIGHLIGHT = (255, 255, 255), (0, 0, 0), (255, 229, 0)
+FIGURE = pygame.Rect(280, 23, 418, 350)
+ROWS = 10  # in a list
+ROW = 35.8
+FACES = {
+    "display": "HostGrotesk-Display.ttf",
+    "bold": "HostGrotesk-SemiBold.ttf",
+    "mono": "GeistMono-Regular.ttf",
+}
+
+
+class Item:
+    def __init__(self, title, file, image=None, by="", year="", kind="", bluetooth=False):
+        self.title, self.file, self.image = title, file, image
+        self.by, self.year, self.kind, self.bluetooth = by, year, kind, bluetooth
+
+
+def read_art():
+    try:
+        games = ET.parse(ART / "gamelist.xml").getroot().findall("game")
+    except (OSError, ET.ParseError) as error:
+        print("art:", error, flush=True)
+        return []
+    found = []
+    for game in games:
+        file = ART / (game.findtext("path") or "").removeprefix("./")
+        if not file.is_file():
+            continue
+        image = game.findtext("image")
+        item = Item(
+            game.findtext("name") or file.stem,
+            file,
+            ART / image.removeprefix("./") if image else None,
+            game.findtext("developer") or "",
+            (game.findtext("releasedate") or "")[:4],
+            game.findtext("genre") or "",
+        )
+        found.append((game.findtext("sortname") or "~", file.name, item))
+    return [item for _, _, item in sorted(found, key=lambda f: f[:2])]
+
+
+def sections():
+    art = read_art()
+    count = sum(item.file.name != EMPTY for item in art)
+    games = [
+        Item("not xcopy", GAMES / "not xcopy.pygame", GAMES / "not-xcopy/cover.png", "Art Console", "2026", "Game"),
+    ]
+    meet = [
+        Item("Shake hands", GAMES / "shake hands.pygame", GAMES / "meet/cover.png", "Art Console", "2026", "Friends", True),
+        Item("Edit", GAMES / "edit.pygame", GAMES / "meet/you.png", "Art Console", "2026", "Portrait"),
+    ]
+    games = [g for g in games if g.file.is_file()]
+    meet = [m for m in meet if m.file.is_file()]
+    return [
+        ("Art", art, f"{count} work{'' if count == 1 else 's'}"),
+        ("Games", games, f"{len(games)} game{'' if len(games) == 1 else 's'}"),
+        ("Meet", meet, ""),
+    ]
+
+
+def battery():
+    """How full it is, and whether it's charging."""
+    for folder in Path("/sys/class/power_supply").glob("*"):
+        try:
+            return int((folder / "capacity").read_text()), (folder / "status").read_text().strip() == "Charging"
+        except (OSError, ValueError):
+            continue
+    return None, False
+
+
+class Screen:
+    def __init__(self):
+        self.fonts, self.pictures = {}, {}
+        self.open()
+
+    def open(self):
+        pygame.display.init()
+        for _ in range(20):  # the last program can take a moment to let go
+            try:
+                self.surface = pygame.display.set_mode(SIZE, pygame.FULLSCREEN | pygame.SCALED)
+                break
+            except pygame.error as error:
+                print("screen:", error, flush=True)
+                time.sleep(0.25)
+        else:
+            raise SystemExit("couldn't open the screen")
+        pygame.mouse.set_visible(False)
+
+    def close(self):
+        """Let go of the screen. The system's own shows until the next program draws, so leave it
+        a copy of this one instead of the startup logo."""
+        try:
+            size = Path("/sys/class/graphics/fb0/virtual_size").read_text().strip()
+            if size == "%d,%d" % SIZE:
+                Path("/dev/fb0").write_bytes(pygame.image.tobytes(self.surface, "BGRA"))
+        except OSError as error:
+            print("base screen:", error, flush=True)
+        pygame.display.quit()
+
+    def text(self, words, face, px, x, y, right=False, width=None):
+        """y is the middle of the line."""
+        if (face, px) not in self.fonts:
+            self.fonts[face, px] = pygame.font.Font(str(HERE / "fonts" / FACES[face]), px)
+        image = self.fonts[face, px].render(words, True, INK)
+        area = pygame.Rect(0, 0, min(image.get_width(), width or SIZE[0]), image.get_height())
+        self.surface.blit(image, (x - area.w if right else x, round(y - area.h / 2)), area)
+
+    def rule(self, x, y, w, h):
+        pygame.draw.rect(self.surface, INK, (x, y, w, h))
+
+    def sheet(self):
+        self.surface.fill(PAPER)
+        pygame.draw.rect(self.surface, INK, (8, 8, 704, 464), 2)
+
+    def picture(self, file, size):
+        """The picture at that size, or None. Keeps the last few."""
+        try:
+            key = (file, file.stat().st_mtime_ns, size)
+            if key not in self.pictures:
+                image = pygame.image.load(str(file))
+                k = min(size[0] / image.get_width(), size[1] / image.get_height())
+                new = (max(1, round(image.get_width() * k)), max(1, round(image.get_height() * k)))
+                if new != image.get_size():
+                    if image.get_bitsize() < 24:
+                        image = image.convert_alpha()
+                    image = pygame.transform.smoothscale(image, new)
+                while len(self.pictures) >= 6:
+                    self.pictures.pop(next(iter(self.pictures)))
+                self.pictures[key] = image
+            return self.pictures[key]
+        except (OSError, pygame.error, AttributeError) as error:
+            print(f"{file}: {error}", flush=True)
+            return None
+
+    def show(self):
+        pygame.display.flip()
+
+
+class Reload:
+    """The owner page asks for this after changing the art. It's the address EmulationStation had."""
+
+    def __init__(self):
+        self.wanted = threading.Event()
+        wanted = self.wanted
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                wanted.set()
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        try:
+            threading.Thread(target=HTTPServer(("127.0.0.1", 1234), Handler).serve_forever, daemon=True).start()
+        except OSError as error:
+            print("reload:", error, flush=True)
+
+
+class Menu:
+    def __init__(self):
+        pygame.font.init()
+        self.screen = Screen()
+        self.sections, self.section, self.at = sections(), 0, [0, 0, 0]
+        self.inside = False
+        self.reload = Reload()
+        self.power = battery()
+
+    # -- drawing
+
+    def draw(self):
+        (self.draw_list if self.inside else self.draw_home)()
+        self.screen.show()
+
+    def draw_home(self):
+        s = self.screen
+        s.sheet()
+        s.text("Art", "display", 144, 22, 80)
+        s.text("Console", "display", 144, 22, 200)
+        level, charging = self.power
+        if level is not None:
+            s.text(f"{'+' if charging else ''}{level}%", "mono", 26, 698, 273, right=True)
+        s.rule(8, 296, 704, 2)
+        for i, (name, _, count) in enumerate(self.sections):
+            y = 298 + 43 * i
+            if i == self.section:
+                pygame.draw.rect(s.surface, HIGHLIGHT, (10, y, 700, 41))
+            s.text(name, "bold", 31, 22, y + 21)
+            s.text(count, "mono", 26, 698, y + 21, right=True)
+            s.rule(10, y + 41, 700, 2)
+
+    def draw_list(self):
+        s = self.screen
+        name, items, _ = self.sections[self.section]
+        at = self.at[self.section]
+        s.sheet()
+        for x, y, w, h in ((264, 8, 2, 416), (8, 62, 256, 2), (264, 388, 448, 2), (8, 422, 704, 2)):
+            s.rule(x, y, w, h)
+        for x, y, w, h in ((488, 8, 2, 12), (488, 376, 2, 12), (264, 197, 12, 2), (700, 197, 12, 2)):
+            s.rule(x, y, w, h)
+        s.rule(396, 424, 2, 48)
+        s.rule(496, 424, 2, 48)
+        s.text(name, "display", 47, 20, 37)
+        first = min(max(0, at - ROWS // 2), max(0, len(items) - ROWS))
+        for row, item in enumerate(items[first : first + ROWS]):
+            y = 64 + round(ROW * row)
+            if first + row == at:
+                pygame.draw.rect(s.surface, HIGHLIGHT, (10, y, 254, 36))
+            s.text(item.title, "bold", 26, 20, y + 18, width=242)
+        if not items:
+            return
+        item = items[at]
+        image = s.picture(item.image, FIGURE.size) if item.image else None
+        if image:
+            s.surface.blit(image, image.get_rect(center=FIGURE.center))
+        s.text(item.title, "mono", 23, 278, 406, width=424)
+        s.text(item.by, "mono", 23, 20, 448, width=370)
+        s.text(item.year, "mono", 23, 408, 448, width=86)
+        s.text(item.kind, "mono", 23, 508, 448, width=196)
+
+    # -- opening things
+
+    def lend_screen(self, command, wait):
+        """Run a program that needs the screen. wait gets it, and returns once it has ended."""
+        self.screen.close()
+        env = os.environ | {"PYTHONDONTWRITEBYTECODE": "1"}
+        try:
+            with open("/var/log/app.log" if os.geteuid() == 0 else os.devnull, "w") as log:
+                app = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+                (RUN / "app.pid").write_text(str(app.pid))
+                try:
+                    return wait(app)
+                finally:
+                    if app.poll() is None:
+                        app.terminate()
+                    try:
+                        app.wait(5)
+                    except subprocess.TimeoutExpired:
+                        app.kill()
+                        app.wait()
+                    (RUN / "app.pid").unlink(missing_ok=True)
+        except OSError as error:
+            print(f"{command[0]}: {error}", flush=True)
+        finally:
+            self.screen.open()
+            pygame.event.clear()
+
+    def play(self, item):
+        if item.bluetooth:
+            subprocess.run(["/usr/sbin/bluetooth", "on"], check=False, stdout=subprocess.DEVNULL)
+        self.lend_screen([sys.executable, str(item.file)], lambda app: app.wait())
+
+    def look(self):
+        """Show the works full screen. Left and right go through them, and B goes back."""
+        items = self.sections[self.section][1]
+        while True:
+            at = self.at[self.section]
+            step = (self.watch if items[at].file.suffix == ".mp4" else self.see)(items[at])
+            if not step:
+                return
+            self.at[self.section] = (at + step) % len(items)
+
+    def see(self, item):
+        s = self.screen
+        s.surface.fill(INK)
+        image = s.picture(item.file, SIZE)
+        if image:
+            s.surface.blit(image, image.get_rect(center=(360, 240)))
+        s.show()
+        while True:
+            event = pygame.event.wait()
+            if event.type == pygame.QUIT:
+                raise SystemExit
+            if event.type == pygame.KEYDOWN:
+                if event.key in (pygame.K_b, pygame.K_ESCAPE):
+                    return 0
+                if event.key in (pygame.K_RIGHT, pygame.K_DOWN, pygame.K_r):
+                    return 1
+                if event.key in (pygame.K_LEFT, pygame.K_UP, pygame.K_l):
+                    return -1
+
+    def watch(self, item):
+        """A video, played by mpv. mpv can't see the buttons, so this reads them for it."""
+        control = RUN / "mpv"
+        control.unlink(missing_ok=True)
+        command = [
+            "mpv", "--no-config", "--vo=gpu", "--gpu-context=drm", "--profile=fast", "--hwdec=no",
+            "--loop-file=inf", "--osd-level=0", "--no-input-terminal", "--no-input-default-bindings",
+            "--background-color=#000000", "--msg-level=all=warn,vo=info", f"--input-ipc-server={control}", "--", str(item.file),
+        ]  # fmt: skip
+
+        def buttons(app):
+            from evdev import InputDevice, ecodes
+
+            keyboard = InputDevice((RUN / "keyboard").read_text())
+            steps = {ecodes.KEY_RIGHT: 1, ecodes.KEY_DOWN: 1, ecodes.KEY_R: 1}
+            steps |= {ecodes.KEY_LEFT: -1, ecodes.KEY_UP: -1, ecodes.KEY_L: -1, ecodes.KEY_B: 0}
+            while app.poll() is None:
+                if not select.select([keyboard], [], [], 0.25)[0]:
+                    continue
+                for event in keyboard.read():
+                    if event.type != ecodes.EV_KEY or event.value != 1:
+                        continue
+                    if event.code in steps:
+                        return steps[event.code]
+                    if event.code == ecodes.KEY_A:
+                        self.pause(control)
+            return 0
+
+        return self.lend_screen(command, buttons) or 0
+
+    def pause(self, control):
+        try:
+            with socket.socket(socket.AF_UNIX) as s:
+                s.settimeout(1)
+                s.connect(str(control))
+                s.sendall(json.dumps({"command": ["cycle", "pause"]}).encode() + b"\n")
+                s.recv(256)
+        except OSError as error:
+            print("pause:", error, flush=True)
+
+    # -- buttons
+
+    def move(self, step):
+        if self.inside:
+            items = self.sections[self.section][1]
+            if items:
+                self.at[self.section] = (self.at[self.section] + step) % len(items)
+        else:
+            self.section = (self.section + step) % len(self.sections)
+
+    def press(self, key):
+        if key == pygame.K_UP:
+            self.move(-1)
+        elif key == pygame.K_DOWN:
+            self.move(1)
+        elif self.inside and key in (pygame.K_b, pygame.K_ESCAPE, pygame.K_LEFT):
+            self.inside = False
+        elif key in (pygame.K_a, pygame.K_RETURN, pygame.K_RIGHT):
+            name, items, _ = self.sections[self.section]
+            if not self.inside:
+                self.inside = bool(items)
+            elif key != pygame.K_RIGHT and items:
+                self.look() if name == "Art" else self.play(items[self.at[self.section]])
+
+    def refresh(self):
+        self.reload.wanted.clear()
+        self.sections = sections()
+        self.at = [min(at, max(0, len(items) - 1)) for at, (_, items, _) in zip(self.at, self.sections)]
+        if not self.sections[self.section][1]:
+            self.inside = False
+
+    def run(self):
+        pygame.key.set_repeat(350, 110)
+        self.draw()
+        (RUN / "menu-ready").touch()
+        while True:
+            event = pygame.event.wait(1000)
+            changed = self.reload.wanted.is_set()
+            if changed:
+                self.refresh()
+            if (power := battery()) != self.power:
+                self.power, changed = power, True
+            while event.type != pygame.NOEVENT:
+                if event.type == pygame.QUIT:
+                    return
+                if event.type == pygame.KEYDOWN:
+                    self.press(event.key)
+                    pygame.key.set_repeat(350, 110)  # opening the screen again forgets it
+                changed = True
+                event = pygame.event.poll()
+            if changed:
+                self.draw()
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    Menu().run()

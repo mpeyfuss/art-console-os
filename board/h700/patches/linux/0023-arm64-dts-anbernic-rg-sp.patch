@@ -1,0 +1,23 @@
+Add the Anbernic RG SP: an RG35XX SP with the RG34XX-SP's 720x480 screen and no sticks.
+
+The panel driver reads which of the RG34XX-SP's two panels is fitted (patch 0020), so the
+RG SP's, which ROCKNIX calls anbernic,rg34xx-sp-v2-panel, needs no name of its own.
+
+--- /dev/null
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg-sp.dts
+@@ -0,0 +1,15 @@
++// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++/*
++ * The Anbernic RG SP, after ROCKNIX's device tree for it.
++ */
++
++#include "sun50i-h700-anbernic-rg35xx-sp.dts"
++
++/ {
++	model = "Anbernic RG SP";
++	compatible = "anbernic,rg-sp", "allwinner,sun50i-h700";
++};
++
++&panel {
++	compatible = "anbernic,rg34xx-sp-panel";
++};

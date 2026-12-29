@@ -1,0 +1,13 @@
+#!/bin/sh
+# Tells the bootloader that this system starts, once the menu has been up for a while
+case "$1" in
+start)
+	(
+		for _ in $(seq 60); do [ -e /run/art-console/menu-ready ] && break; sleep 1; done
+		[ -e /run/art-console/menu-ready ] || { echo "the menu didn't start"; exit 1; }
+		sleep 5
+		python3 -B /usr/share/art-console/boot_ok.py
+	) < /dev/null > /var/log/boot-ok.log 2>&1 &
+	;;
+esac
+exit 0

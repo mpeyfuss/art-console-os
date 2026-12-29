@@ -1,9 +1,9 @@
 #!/bin/sh
-# The two card slots. TF1 holds the system and TETSU-DATA; TF2 may hold more games,
+# The two card slots. TF1 holds the system and ART-DATA; TF2 may hold more games,
 # in a roms folder on its FAT32 or exFAT partition, mounted at /mnt/tf2.
 #
 #   cards disk tf1|tf2   prints the slot's card, such as /dev/mmcblk2, if one is in
-#   cards data           prints TF1's TETSU-DATA partition
+#   cards data           prints TF1's ART-DATA partition
 #   cards games          prints TF2's partition for games
 #   cards mount          mounts TF2's games at /mnt/tf2
 #   cards unmount        unmounts them, also once the card is gone
@@ -43,13 +43,13 @@ probe() {
 }
 
 data() {
-	probe tf1 | grep 'LABEL="TETSU-DATA"' | head -n 1 | cut -d: -f1
+	probe tf1 | grep 'LABEL="ART-DATA"' | head -n 1 | cut -d: -f1
 }
 
-# A Tetsu card's TETSU-DATA, or else the first FAT32 or exFAT file system
+# An Art Console card's ART-DATA, or else the first FAT32 or exFAT file system
 games() {
 	found="$(probe tf2)" || return 1
-	part="$(echo "$found" | grep 'LABEL="TETSU-DATA"' | head -n 1 | cut -d: -f1)"
+	part="$(echo "$found" | grep 'LABEL="ART-DATA"' | head -n 1 | cut -d: -f1)"
 	[ -n "$part" ] || part="$(echo "$found" | grep -E 'TYPE="(vfat|exfat)"' | head -n 1 | cut -d: -f1)"
 	[ -n "$part" ] && echo "$part"
 }

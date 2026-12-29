@@ -1,0 +1,47 @@
+panfrost: don't write past a texture when it turns linear
+
+After a few whole uploads a tiled texture is made linear, in the same memory. The
+rows are then padded to 64 bytes, so a 480x480 plane of video needs 480 rows of 512
+bytes where the tiles had room for 472. The upload wrote past the end: mpv crashed
+in about half of its starts, or the GPU faulted on every frame (DATA_INVALID_FAULT).
+An assert checks for this, but release builds leave it out.
+
+--- a/src/gallium/drivers/panfrost/pan_resource.c
++++ b/src/gallium/drivers/panfrost/pan_resource.c
+@@ -2366,11 +2366,33 @@
+                panfrost_resource_setup(screen, prsrc, DRM_FORMAT_MOD_LINEAR,
+                                        prsrc->image.props.format, 0);
+ 
+-               /* converting the resource from tiled to linear and back
+-                * shouldn't increase memory usage...
++               /* Linear rows are padded, so they can take more memory than
++                * the tiles did. Move to a BO that fits then.
+                 */
+-               assert(prsrc->plane.layout.data_size_B <= panfrost_bo_size(bo));
++               if (prsrc->plane.layout.data_size_B > panfrost_bo_size(bo)) {
++                  struct panfrost_bo *newbo = panfrost_bo_create(
++                     dev, prsrc->plane.layout.data_size_B,
++                     bo->flags & ~PAN_BO_DELAY_MMAP, bo->label);
+ 
++                  if (newbo) {
++                     panfrost_bo_unreference(prsrc->bo);
++                     prsrc->bo = newbo;
++                     prsrc->plane.base = newbo->ptr.gpu;
++                     bo = newbo;
++                     panfrost_dirty_state_all(ctx);
++                  }
++               }
++            }
++
++            if (prsrc->modifier == DRM_FORMAT_MOD_LINEAR &&
++                prsrc->plane.layout.data_size_B > panfrost_bo_size(bo)) {
++               /* No memory for that: stay with tiles */
++               panfrost_resource_setup(
++                  screen, prsrc, DRM_FORMAT_MOD_ARM_16X16_BLOCK_U_INTERLEAVED,
++                  prsrc->image.props.format, 0);
++            }
++
++            if (prsrc->modifier == DRM_FORMAT_MOD_LINEAR) {
+                util_copy_rect(
+                   bo->ptr.cpu + prsrc->plane.layout.slices[0].offset_B,
+                   prsrc->base.format,

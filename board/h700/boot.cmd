@@ -4,19 +4,19 @@
 # MESSAGES changes and an update points at its own partition.
 
 # Which device this is: one image serves every H700 device, and nothing before Linux
-# tells them apart. device.txt on TETSU-BOOT (partition 1) names it, as one line such as
+# tells them apart. device.txt on ART-BOOT (partition 1) names it, as one line such as
 # "device=rg35xx-plus"; without it, or with a name this slot has no device tree for, the
-# RG35XX SP's is used, as on every card from before device.txt. It is read to the
+# RG SP's is used. It is read to the
 # kernel's address, which sysboot only fills later, so this script isn't overwritten.
-setenv device rg35xx-sp
+setenv device rg-sp
 setenv panel
 if load ${devtype} ${devnum}:1 ${kernel_addr_r} device.txt; then
 	env import -t -r ${kernel_addr_r} ${filesize} device panel
 fi
 setenv fdtfile allwinner/sun50i-h700-anbernic-${device}.dtb
 if test ! -e ${devtype} ${devnum}:${distro_rootpart} /boot/${fdtfile}; then
-	echo "No device tree for ${device}, booting the RG35XX SP one"
-	setenv fdtfile allwinner/sun50i-h700-anbernic-rg35xx-sp.dtb
+	echo "No device tree for ${device}, booting the RG SP one"
+	setenv fdtfile allwinner/sun50i-h700-anbernic-rg-sp.dtb
 fi
 setenv device
 

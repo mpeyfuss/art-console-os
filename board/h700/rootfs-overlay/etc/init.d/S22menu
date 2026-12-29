@@ -1,0 +1,24 @@
+#!/bin/sh
+# The menu. Early, so it's up before Wi-Fi and the rest.
+case "$1" in
+start)
+	mkdir -p /run/art-console
+	# The menu draws over the logo, so keep it for the way out
+	[ -e /run/art-console/logo ] || cat /dev/fb0 > /run/art-console/logo
+	setsid /usr/share/art-console/menu.sh < /dev/null > /var/log/menu.log 2>&1 &
+	;;
+stop)
+	touch /run/art-console/stopping
+	cat /run/art-console/logo > /dev/fb0
+	for name in app menu; do
+		pid="$(cat /run/art-console/$name.pid 2> /dev/null)"
+		[ -n "$pid" ] && kill "$pid" 2> /dev/null
+	done
+	# A game saves as it closes, before /userdata goes
+	for _ in $(seq 20); do
+		[ -n "$pid" ] && kill -0 "$pid" 2> /dev/null || break
+		usleep 100000
+	done
+	;;
+esac
+exit 0

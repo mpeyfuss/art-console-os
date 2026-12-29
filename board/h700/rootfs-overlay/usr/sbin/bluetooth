@@ -13,8 +13,26 @@ radio() {
 	done
 }
 
+# On the RG SP the chip never answers the driver's first try, at boot (seen on every start,
+# whatever hci_uart.rtl_boot_sync_delay_ms is), and always answers the next, in 0.6 s.
+find_chip() {
+	driver=/sys/bus/serial/drivers/hci_uart_h5
+	for _ in 1 2 3; do
+		[ -e /sys/class/bluetooth/hci0 ] && return
+		echo serial0-0 > "$driver/unbind"
+		usleep 300000
+		echo serial0-0 > "$driver/bind"
+		for _ in $(seq 20); do
+			[ -e /sys/class/bluetooth/hci0 ] && return
+			usleep 100000
+		done
+	done 2> /dev/null
+	echo "Bluetooth: the chip doesn't answer" >&2
+}
+
 case "$1" in
 on)
+	find_chip
 	# The launcher turns it on each time it starts.
 	pidof bluetoothd > /dev/null && exit 0
 	radio 0

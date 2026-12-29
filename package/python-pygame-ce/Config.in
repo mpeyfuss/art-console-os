@@ -1,0 +1,12 @@
+config BR2_PACKAGE_PYTHON_PYGAME_CE
+	bool "python-pygame-ce"
+	depends on BR2_PACKAGE_PYTHON3
+	depends on BR2_PACKAGE_SDL2
+	select BR2_PACKAGE_FREETYPE
+	select BR2_PACKAGE_SDL2_IMAGE
+	select BR2_PACKAGE_SDL2_MIXER
+	select BR2_PACKAGE_SDL2_TTF
+	help
+	  Python modules for making games, the community edition.
+
+	  https://pyga.me

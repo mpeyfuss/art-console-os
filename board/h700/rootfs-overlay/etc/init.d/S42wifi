@@ -1,14 +1,14 @@
 #!/bin/sh
-# Wi-Fi through the RTL8821CS. Networks are kept on TETSU-DATA, so they survive
+# Wi-Fi through the RTL8821CS. Networks are kept on /userdata, so they survive
 # reflashing. Add one over SSH with:
-#   wpa_passphrase 'name' 'password' >> /mnt/data/wpa_supplicant.conf
+#   wpa_passphrase 'name' 'password' >> /userdata/system/wpa_supplicant.conf
 # then restart this script. wpa_cli can also add networks; update_config saves them.
 #
 # Settings > WI-FI can turn it off (wifi=off in settings.txt) and choose the country.
 # wpa_cli -a runs /usr/libexec/wifi-event as networks connect, which gives each its
 # address: by DHCP, or the network's own settings.
 
-CONF=/mnt/data/wpa_supplicant.conf
+CONF=/userdata/system/wpa_supplicant.conf
 CLI_PID=/run/wpa_cli.pid
 
 start_wifi() {
@@ -26,7 +26,7 @@ start_wifi() {
 	# names its country. Setting it each time also undoes a country chosen before.
 	iw reg set "$(/usr/libexec/setting wifi_country 00)"
 	if [ ! -e "$CONF" ]; then
-		printf 'ctrl_interface=/run/wpa_supplicant\nupdate_config=1\n' > "$CONF"
+		(umask 077; printf 'ctrl_interface=/run/wpa_supplicant\nupdate_config=1\n' > "$CONF")
 	fi
 	wpa_supplicant -B -i wlan0 -c "$CONF" -P /run/wpa_supplicant.pid || return 1
 	for _ in $(seq 20); do

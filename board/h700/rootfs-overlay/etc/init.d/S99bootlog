@@ -22,7 +22,7 @@ ram_info() {
 }
 
 write_log() {
-	dev="$(blkid | grep 'LABEL="TETSU-BOOT"' | head -n 1 | cut -d: -f1)"
+	dev="$(blkid | grep 'LABEL="ART-BOOT"' | head -n 1 | cut -d: -f1)"
 	[ -n "$dev" ] || return 1
 
 	mkdir -p /mnt/boot
@@ -34,8 +34,11 @@ write_log() {
 		echo "== device"; tr '\0' ' ' < /proc/device-tree/model; echo
 		echo "== ram"; ram_info
 		echo "== uptime"; cat /proc/uptime
-		echo "== launcher"; cat /var/log/launcher.log
-		echo "== launcher running"; pidof launcher
+		echo "== version"; cat /etc/os-release
+		for log in keys menu page boot-ok app; do echo "== $log"; tail -n 60 /var/log/$log.log; done
+		echo "== running"; ps | grep "[a]rt-console"
+		echo "== userdata"; df -h /userdata
+		echo "== sound"; amixer scontents
 		echo "== acpid running"; pidof acpid
 		echo "== input devices"; grep -E '^(N:|H:)' /proc/bus/input/devices
 		echo "== framebuffers"; ls -l /dev/fb* /sys/class/graphics
@@ -65,7 +68,7 @@ write_log() {
 }
 
 save_log() {
-	# Give deferred drivers and the launcher time to finish
+	# Give deferred drivers and the menu time to finish
 	sleep 15
 	write_log
 	# Again later, to catch a USB cable connected after boot

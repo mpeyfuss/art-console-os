@@ -1,0 +1,10 @@
+#!/bin/sh
+# The owner page, at http://10.10.10.10 on the USB cable
+case "$1" in
+start)
+	python3 -B /usr/share/art-console/page/server.py < /dev/null > /var/log/page.log 2>&1 &
+	echo $! > /run/art-console/page.pid
+	;;
+stop) kill "$(cat /run/art-console/page.pid)" 2> /dev/null ;;
+esac
+exit 0

@@ -1,0 +1,17 @@
+kmsdrm: don't show the empty surface after making a new one
+
+A full screen window's surfaces are made again at its first swap. What was drawn
+is lost with the old ones, so that swap showed black: a flash on the way back to
+the menu, and a black screen while a game loaded. pygame's set_mode() does that
+first swap itself, before the program draws, so skipping it loses nothing.
+
+--- a/src/video/kmsdrm/SDL_kmsdrmopengles.c
++++ b/src/video/kmsdrm/SDL_kmsdrmopengles.c
+@@ -108,6 +108,7 @@
+     /* Recreate the GBM / EGL surfaces if the display mode has changed */
+     if (windata->egl_surface_dirty) {
+         KMSDRM_CreateSurfaces(_this, window);
++        return 0; /* nothing is drawn in them yet */
+     }
+ 
+     /* Wait for confirmation that the next front buffer has been flipped, at which

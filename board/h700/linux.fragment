@@ -147,3 +147,10 @@ CONFIG_SUN20I_GPADC=y
 CONFIG_IIO_MUX=y
 CONFIG_MULTIPLEXER=y
 CONFIG_MUX_GPIO=y
+
+# The owner page's network over USB. Windows and macOS both know NCM without a driver.
+CONFIG_USB_CONFIGFS_NCM=y
+CONFIG_IPV6=y
+
+# The console's own keyboard, which art-console-keys types on for the games
+CONFIG_INPUT_UINPUT=y

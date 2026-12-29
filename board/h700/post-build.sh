@@ -42,22 +42,22 @@ if grep -v '^[[:space:]]*#' "$BOARD_DIR/boot.cmd" | grep -q "'"; then
 	echo "post-build: boot.cmd has a single quote outside a comment, which U-Boot can't parse" >&2
 	exit 1
 fi
-"$HOST_DIR/bin/mkimage" -A arm64 -O linux -T script -C none -n "Tetsu OS slot" \
+"$HOST_DIR/bin/mkimage" -A arm64 -O linux -T script -C none -n "Art Console slot" \
 	-d "$BOARD_DIR/boot.cmd" boot/boot.scr >/dev/null
 
 # Name the OS in os-release, which Buildroot writes as its own. VERSION, the git
 # revision that SYSTEM info shows, and VERSION_ID, the Buildroot release, are kept.
-sed -i -e 's/^NAME=.*/NAME="Tetsu OS"/' -e 's/^ID=.*/ID=tetsuos\nID_LIKE=buildroot/' \
-	-e 's/^PRETTY_NAME=.*/PRETTY_NAME="Tetsu OS"/' usr/lib/os-release
+sed -i -e 's/^NAME=.*/NAME="Art Console"/' -e 's/^ID=.*/ID=art-console\nID_LIKE=buildroot/' \
+	-e 's/^PRETTY_NAME=.*/PRETTY_NAME="Art Console"/' usr/lib/os-release
 # BUILD_ID, the build's time in UTC, tells an update from the system it replaces
 # (scripts/make-update.sh puts the same in the update's manifest).
 sed -i '/^BUILD_ID=/d' usr/lib/os-release
 echo "BUILD_ID=$(date -u +%Y%m%d-%H%M%S)" >> usr/lib/os-release
-# A release build (TETSU_RELEASE=1, set by .github/workflows/release.yml for a tag) says
-# so here, and S50dropbear and the launcher then allow no empty root password; root's
+# A release build (ART_RELEASE=1, set by .github/workflows/release.yml for a tag) says
+# so here, and S50dropbear then allows no empty root password; root's
 # is locked until one is set.
 sed -i '/^VARIANT_ID=/d; /^VARIANT=/d' usr/lib/os-release
-if [ "${TETSU_RELEASE:-}" = 1 ]; then
+if [ "${ART_RELEASE:-}" = 1 ]; then
 	printf 'VARIANT="Release"\nVARIANT_ID=release\n' >> usr/lib/os-release
 	sed -i 's/^root:[^:]*:/root:*:/' etc/shadow
 fi

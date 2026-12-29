@@ -1,139 +1,45 @@
 #!/bin/sh
-# The USB-C port's gadget, set up through configfs. Two layouts:
-#
-#   network   serial console (ttyGS0) plus CDC Ethernet (usb0), as the device runs
-#   storage   CDC Ethernet plus the TETSU-DATA partition as a USB drive, for
-#             Settings > SYSTEM > USB STORAGE, and the card in TF2 as a second one
-#
-# The controller has 4 IN and 4 OUT endpoints. Serial and Ethernet take 2 IN and
-# 1 OUT each, and the drive 1 IN and 1 OUT, so the drive replaces the serial port.
-#
-# usb-gadget start      sets up the functions and binds the network layout (S41usbnet)
-# usb-gadget storage    unmounts TETSU-DATA, and TF2's games, and hands them to the PC
-# usb-gadget network    takes them back, checks them with fsck and mounts them again
-# usb-gadget ejected    exits 0 if the PC has ejected the drives, or they were never given
-#
-# Both drives are LUNs of one mass storage function, which needs no more endpoints.
-# TF2 goes as the whole card, so the PC can also format it.
-#
-# Each layout has its own product ID, because Windows remembers a device's interfaces
-# by its IDs. The network one is the ID that g_cdc, used before, had.
+# The USB-C port: the console as a network adapter, for the owner page and SSH. The same as
+# device/usb/boot-custom.sh in art-console, which finds the console by this address.
+# A development build also has a serial console on it.
+G=/sys/kernel/config/usb_gadget/art-console
 
-G=/sys/kernel/config/usb_gadget/tetsu
-CONFIG="$G/configs/c.1"
-LUN="$G/functions/mass_storage.0/lun.0"
-TF2_LUN="$G/functions/mass_storage.0/lun.1"
-DATA=/mnt/data
-TF2=/mnt/tf2
-LABEL=TETSU-DATA
+mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config || exit 1
+[ -z "$(cat "$G/UDC" 2>/dev/null)" ] || exit 0
+port=
+for _ in $(seq 40); do
+	port="$(ls /sys/class/udc 2>/dev/null | head -n 1)"
+	[ -n "$port" ] && break
+	usleep 250000
+done
+[ -n "$port" ] || { echo "no USB port"; exit 1; }
 
-data_device() {
-	/usr/sbin/cards data
-}
+# From the card's own number, so two consoles differ and each stays the same
+id="$(cat /sys/block/mmcblk*/device/cid 2>/dev/null | head -n 1 | md5sum | cut -c1-6)"
+tail="$(echo "$id" | sed 's/\(..\)\(..\)\(..\)/\1:\2:\3/')"
 
-setup() {
-	mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config || exit 1
-	[ -d "$G" ] && return 0
-	mkdir "$G" || exit 1
-	echo 0x0200 > "$G/bcdUSB"
-	echo 0x0100 > "$G/bcdDevice"
-	# Interface association descriptors, so Windows sees each function on its own
+mkdir -p "$G/strings/0x409" "$G/configs/c.1" "$G/functions/ncm.usb0" || exit 1
+echo 0x1d6b > "$G/idVendor"
+echo 0x0104 > "$G/idProduct"
+echo "Art Console" > "$G/strings/0x409/manufacturer"
+echo "Art Console" > "$G/strings/0x409/product"
+echo "$id" > "$G/strings/0x409/serialnumber"
+echo "02:ac:01:$tail" > "$G/functions/ncm.usb0/host_addr"
+echo "02:ac:02:$tail" > "$G/functions/ncm.usb0/dev_addr"
+ln -s "$G/functions/ncm.usb0" "$G/configs/c.1/" || exit 1
+if ! grep -q '^VARIANT_ID=release' /etc/os-release; then
+	mkdir -p "$G/functions/acm.GS0" && ln -s "$G/functions/acm.GS0" "$G/configs/c.1/"
+	# Three interfaces, so say they belong in groups
 	echo 0xef > "$G/bDeviceClass"
 	echo 0x02 > "$G/bDeviceSubClass"
 	echo 0x01 > "$G/bDeviceProtocol"
-	mkdir "$G/strings/0x409"
-	echo "Tetsu OS" > "$G/strings/0x409/manufacturer"
-	# The device's model, "Anbernic RG35XX SP" in the device tree, without the maker
-	model="$(tr -d '\0' < /proc/device-tree/model 2>/dev/null)"
-	echo "Tetsu OS ${model#Anbernic }" > "$G/strings/0x409/product"
-	/usr/libexec/default-hostname > "$G/strings/0x409/serialnumber"
+fi
+echo "$port" > "$G/UDC" || exit 1
 
-	mkdir "$G/functions/acm.GS0"
-	mkdir "$G/functions/ecm.usb0"
-	# Fixed addresses, so the PC keeps its settings for the link
-	echo 02:52:47:33:35:01 > "$G/functions/ecm.usb0/dev_addr"
-	echo 02:52:47:33:35:02 > "$G/functions/ecm.usb0/host_addr"
-	mkdir "$G/functions/mass_storage.0"
-	# Removable, so the PC can eject it, which closes it here (see "ejected")
-	echo 1 > "$LUN/removable"
-	mkdir "$G/functions/mass_storage.0/lun.1"
-	echo 1 > "$TF2_LUN/removable"
-
-	mkdir "$CONFIG"
-	echo 500 > "$CONFIG/MaxPower"
-	mkdir "$CONFIG/strings/0x409"
-	echo "Tetsu OS" > "$CONFIG/strings/0x409/configuration"
-}
-
-# Binds the gadget with the functions named, replacing the ones it had. The PC sees
-# the device unplugged and plugged in again.
-use() {
-	product="$1"
-	shift
-	[ -n "$(cat "$G/UDC")" ] && echo "" > "$G/UDC"
-	for link in "$CONFIG"/*.*; do
-		[ -L "$link" ] && rm "$link"
-	done
-	echo 0x0525 > "$G/idVendor"
-	echo "$product" > "$G/idProduct"
-	for function in "$@"; do
-		ln -s "$G/functions/$function" "$CONFIG/" || exit 1
-	done
-	ls /sys/class/udc | head -n 1 > "$G/UDC"
-}
-
-case "$1" in
-start)
-	setup
-	use 0xa4aa acm.GS0 ecm.usb0
-	;;
-storage)
-	setup
-	dev="$(data_device)"
-	[ -n "$dev" ] || { echo "usb-gadget: no $LABEL partition" >&2; exit 1; }
-	sync
-	if mountpoint -q "$DATA"; then
-		umount "$DATA" || { echo "usb-gadget: $LABEL is in use" >&2; exit 2; }
-	fi
-	tf2="$(/usr/sbin/cards disk tf2)"
-	if [ -n "$tf2" ] && mountpoint -q "$TF2" && ! umount "$TF2"; then
-		/etc/init.d/S15data start
-		echo "usb-gadget: TF2 is in use" >&2
-		exit 2
-	fi
-	echo "$dev" > "$LUN/file" || { /etc/init.d/S15data start; exit 1; }
-	# Without a card, the PC sees an empty card reader
-	[ -n "$tf2" ] && { echo "$tf2" > "$TF2_LUN/file" || echo "usb-gadget: TF2 can't be a drive" >&2; }
-	use 0xa4a5 ecm.usb0 mass_storage.0
-	echo "usb-gadget: $dev${tf2:+ and $tf2} are USB drives"
-	;;
-network)
-	setup
-	# Closes the drive even if the PC still has it open
-	tf2_given="$(cat "$TF2_LUN/file")"
-	[ -n "$(cat "$LUN/file")" ] && echo 1 > "$LUN/forced_eject"
-	[ -n "$tf2_given" ] && echo 1 > "$TF2_LUN/forced_eject"
-	use 0xa4aa acm.GS0 ecm.usb0
-	if [ -n "$tf2_given" ] && ! mountpoint -q "$TF2"; then
-		# The PC may have partitioned or formatted the card anew
-		partprobe "$tf2_given" 2> /dev/null
-		# Repairs what a PC unplugged without ejecting may have left half written
-		/usr/sbin/cards check
-	fi
-	if ! mountpoint -q "$DATA"; then
-		dev="$(data_device)"
-		[ -n "$dev" ] && fsck.fat -a -w "$dev"
-		/etc/init.d/S15data start
-	else
-		/usr/sbin/cards mount
-	fi
-	echo "usb-gadget: back to serial and network"
-	;;
-ejected)
-	[ -z "$(cat "$LUN/file" 2>/dev/null)" ] && [ -z "$(cat "$TF2_LUN/file" 2>/dev/null)" ]
-	;;
-*)
-	echo "Usage: $0 {start|storage|network|ejected}"
-	exit 1
-	;;
-esac
+for _ in $(seq 20); do
+	[ -e /sys/class/net/usb0 ] && break
+	usleep 100000
+done
+ip link set usb0 up
+ip -6 addr add fe80::1/64 dev usb0
+echo "on, as usb0 at $port"

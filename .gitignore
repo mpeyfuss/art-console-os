@@ -13,3 +13,6 @@ __pycache__/
 
 # Local Claude Code memory: imports .claude/device-notes.md
 /CLAUDE.local.md
+/content/
+/out/
+.DS_Store

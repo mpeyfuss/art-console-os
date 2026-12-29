@@ -128,3 +128,11 @@ reaches all four; patches named `rg35xx-sp` change only the SP.
   minimum equals its maximum when it probes, so it undid the SPL's 1.2 V for LPDDR3 (seen
   on the test unit: 1.1 V in Linux with patch 0006's range). A 1.1 V to 1.2 V range in
   U-Boot's `-u-boot.dtsi` leaves the SPL's voltage alone.
+
+# SDL patches
+
+- `sdl2/0001-kmsdrm-opaque-screen.patch` gives SDL a screen format without transparency. The
+  display honors alpha even on its bottom layer, and pygame leaves alpha at 0, so the menu and
+  games came out black.
+- `sdl2/0002-kmsdrm-no-black-first-frame.patch` leaves out the empty frame SDL showed after making
+  a window's surfaces again, which flashed black between the menu and a game.

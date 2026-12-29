@@ -1,0 +1,16 @@
+#!/bin/sh
+# The buttons, lid, volume and brightness. Started again if it ever stops, because without it
+# the console doesn't answer.
+case "$1" in
+start)
+	mkdir -p /run/art-console
+	(
+		while [ ! -e /run/art-console/stopping ]; do
+			python3 /usr/share/art-console/keys.py
+			echo "stopped ($?)"
+			sleep 1
+		done
+	) < /dev/null > /var/log/keys.log 2>&1 &
+	;;
+esac
+exit 0

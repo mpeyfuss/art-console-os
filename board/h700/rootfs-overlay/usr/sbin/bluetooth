@@ -33,7 +33,7 @@ find_chip() {
 case "$1" in
 on)
 	find_chip
-	# The menu turns it on each time Meet is opened.
+	# The menu turns it on when Meet is opened, and off when it's closed.
 	pidof bluetoothd > /dev/null && exit 0
 	radio 0
 	/etc/init.d/dbus-daemon start

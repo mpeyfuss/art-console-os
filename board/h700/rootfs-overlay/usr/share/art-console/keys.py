@@ -4,7 +4,8 @@ The menu, the games and Meet all read a keyboard, so this turns the buttons into
 changes the volume, and Menu with volume the brightness. Menu with Start closes what's open.
 Closing the lid sleeps until it's opened. Sleep still uses 5% of the battery an hour or more,
 because the chip's firmware has no deep sleep, so after 15 minutes of it the console turns off.
-It also turns off when the battery is nearly empty.
+With the lid open and nobody pressing anything, the screen goes dark and then the console turns
+off, but only on battery. It also turns off when the battery is nearly empty.
 """
 
 import fcntl
@@ -22,6 +23,7 @@ from evdev import ecodes as e
 RUN = Path("/run/art-console")
 LEVELS = Path("/userdata/system/levels.txt")
 LIGHT = Path("/sys/class/backlight/backlight")
+SHOWING = RUN / "showing"  # there while the menu has a work up
 KEYS = {
     e.BTN_DPAD_UP: e.KEY_UP,
     e.BTN_DPAD_DOWN: e.KEY_DOWN,
@@ -45,6 +47,9 @@ BATTERY = Path("/sys/class/power_supply/axp20x-battery")
 ALARM = Path("/sys/class/rtc/rtc0/wakealarm")
 # In seconds
 OFF_AFTER = 15 * 60  # asleep on battery
+DARK_AFTER = 5 * 60  # without a button on battery
+DARK_AFTER_ART = 60 * 60  # the same, with a work up, because that's for looking at
+OFF_AFTER_DARK = 10 * 60  # then
 GIVE_UP = 5 * 60  # when it can't get to sleep on battery
 TICK = 10  # between looks at the battery and lid, while awake
 STARTING = 60  # after a start, before a lid that was already closed counts
@@ -203,6 +208,46 @@ def sleep_until_open(lid):
     print(f"awake after {minutes:.1f} min at {battery('capacity')}%{failed}", flush=True)
 
 
+class Idle:
+    """Turns the screen off on battery when nobody has pressed anything for a while, and then the
+    console. The button that brings the screen back does nothing else."""
+
+    def __init__(self):
+        self.since = time.monotonic()  # the last button, or when it went dark
+        self.dark = False
+        self.ignored = set()  # buttons that brought the screen back and are still down
+        write(LIGHT / "bl_power", "0")  # in case this stopped while it was dark
+
+    def start_over(self):
+        self.since = time.monotonic()
+        if self.dark:
+            self.dark = False
+            write(LIGHT / "bl_power", "0")
+
+    def takes(self, code, value):
+        """Whether to ignore this button."""
+        if value == 1:
+            woke = self.dark
+            self.start_over()
+            if woke:
+                self.ignored.add(code)
+        elif value == 0 and code in self.ignored:
+            self.ignored.discard(code)
+            return True
+        return code in self.ignored
+
+    def look(self):
+        now = time.monotonic()
+        if not on_battery():
+            self.since = now
+        elif self.dark:
+            if now - self.since >= OFF_AFTER_DARK:
+                power_off("nobody is using it")
+        elif now - self.since >= (DARK_AFTER_ART if SHOWING.exists() else DARK_AFTER):
+            self.dark, self.since = True, now
+            write(LIGHT / "bl_power", "4")
+
+
 def closed(lid):
     switches = bytearray(8)
     fcntl.ioctl(lid.fd, EVIOCGSW, switches)
@@ -249,6 +294,7 @@ def main():
     for device in {d.path: d for d in (pad, volume) if d}.values():
         device.grab()
     menu_held = False
+    idle = Idle()
     look_at = time.monotonic() + TICK
     while True:
         wait = min(look_at, levels.save_at or look_at) - time.monotonic()
@@ -261,6 +307,8 @@ def main():
             # Closed before this started, so there was no event
             if lid and since_boot() > STARTING and closed(lid):
                 sleep_until_open(lid)
+                idle.start_over()
+            idle.look()
             look_at = time.monotonic() + TICK
         for device in ready:
             for event in device.read():
@@ -268,7 +316,8 @@ def main():
                     if levels.save_at is not None:
                         levels.save()
                     sleep_until_open(lid)
-                if event.type != e.EV_KEY:
+                    idle.start_over()
+                if event.type != e.EV_KEY or idle.takes(event.code, event.value):
                     continue
                 if event.code in (e.KEY_VOLUMEUP, e.KEY_VOLUMEDOWN):
                     if event.value:

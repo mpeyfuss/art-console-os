@@ -24,6 +24,7 @@ RUN = Path(os.environ.get("ART_CONSOLE_RUN", "/run/art-console"))
 USERDATA = Path(os.environ.get("ART_CONSOLE_USERDATA", "/userdata"))
 ART = USERDATA / "roms/art"
 GAMES = HERE / "games"
+SHOWING = RUN / "showing"  # there while a work is up, so keys.py leaves the screen on for longer
 EMPTY = "add-your-art.png"  # what the owner page puts in Art when there's none
 
 SIZE = (720, 480)
@@ -195,6 +196,8 @@ class Menu:
         self.inside = False
         self.reload = Reload()
         self.power = battery()
+        self.bluetooth_off = None  # turning it off, which takes a moment
+        SHOWING.unlink(missing_ok=True)
 
     # -- drawing
 
@@ -277,18 +280,28 @@ class Menu:
 
     def play(self, item):
         if item.bluetooth:
+            if self.bluetooth_off:
+                self.bluetooth_off.wait()
             subprocess.run(["/usr/sbin/bluetooth", "on"], check=False, stdout=subprocess.DEVNULL)
-        self.lend_screen([sys.executable, str(item.file)], lambda app: app.wait())
+        try:
+            self.lend_screen([sys.executable, str(item.file)], lambda app: app.wait())
+        finally:
+            if item.bluetooth:
+                self.bluetooth_off = subprocess.Popen(["/usr/sbin/bluetooth", "off"], stdout=subprocess.DEVNULL)
 
     def look(self):
         """Show the works full screen. Left and right go through them, and B goes back."""
         items = self.sections[self.section][1]
-        while True:
-            at = self.at[self.section]
-            step = (self.watch if items[at].file.suffix == ".mp4" else self.see)(items[at])
-            if not step:
-                return
-            self.at[self.section] = (at + step) % len(items)
+        SHOWING.touch()
+        try:
+            while True:
+                at = self.at[self.section]
+                step = (self.watch if items[at].file.suffix == ".mp4" else self.see)(items[at])
+                if not step:
+                    return
+                self.at[self.section] = (at + step) % len(items)
+        finally:
+            SHOWING.unlink(missing_ok=True)
 
     def see(self, item):
         s = self.screen

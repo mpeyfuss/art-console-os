@@ -74,6 +74,7 @@ def sections():
     count = sum(item.file.name != EMPTY for item in art)
     games = [
         Item("name that xcopy", GAMES / "name that xcopy.pygame", GAMES / "name-that-xcopy/cover.png", "Art Console", "2026", "Game"),
+        Item("One Line", GAMES / "one line.pygame", GAMES / "one-line/cover.png", "Art Console", "2026", "Game"),
     ]
     meet = [
         Item("Shake hands", GAMES / "shake hands.pygame", GAMES / "meet/cover.png", "Art Console", "2026", "Friends", True),
@@ -294,6 +295,7 @@ class Menu:
             subprocess.run(["/usr/sbin/bluetooth", "on"], check=False, stdout=subprocess.DEVNULL)
         try:
             self.lend_screen([sys.executable, str(item.file)], lambda app: app.wait())
+            self.refresh()  # A game can add a drawing to Art.
         finally:
             if item.bluetooth:
                 self.bluetooth_off = subprocess.Popen(["/usr/sbin/bluetooth", "off"], stdout=subprocess.DEVNULL)

@@ -76,6 +76,9 @@ git show 84860ba:docs/features.md
 - **U-Boot A/B:** `bootflow scan` takes no flags without `CONFIG_BOOTSTD_FULL`. The boot
   count is in `uboot.env` and `uboot-redund.env` on ART-BOOT; remove
   them when writing a new U-Boot, as a saved boot command would outlive it.
+- **Updates:** art-console's `page/update.py` writes the other slot, points its `extlinux.conf` at
+  its own partition, leaves `/boot/new-update` in it, and puts it first in `BOOT_ORDER` with 3 tries.
+  `S95boot-ok` takes the file away once the menu and owner page are up, or restarts the console.
 - **Wi-Fi addresses:** `wpa_cli -a` runs `/usr/libexec/wifi-event`, which applies each
   network's `id_str` (static IP, DNS); changing rtw88's MAC address while Wi-Fi runs
   stalled the link 2 times in 7, so MAC changes restart Wi-Fi. Several `iw reg set` while

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the card image on a Mac, in Docker: out/art-console-sdcard.img.gz
+# Builds the card image on a Mac, in Docker: out/art-console-sdcard.img.gz, or
+# out/art-console-sdcard-release.img.gz for a release. The .json beside it is for release.py.
 #
 #   docker/build.sh                 build what changed
 #   docker/build.sh linux-dirclean  run this Buildroot target first, needed after changing the
@@ -13,7 +14,8 @@ cd "$(dirname "$0")/.."
 docker/content.sh
 docker build -q -t art-console-os docker >/dev/null
 mkdir -p out
-docker run --rm --name art-os-build -e ART_RELEASE="${ART_RELEASE:-}" -v art-console-os:/work -v "$PWD:/src:ro" -v "$PWD/out:/out" art-console-os bash -euc '
+name="art-console-sdcard${ART_RELEASE:+-release}"
+docker run --rm --name art-os-build -e ART_RELEASE="${ART_RELEASE:-}" -e NAME="$name" -v art-console-os:/work -v "$PWD:/src:ro" -v "$PWD/out:/out" art-console-os bash -euc '
 	rsync -a --delete --exclude "/buildroot-*" --exclude /dl --exclude /output --exclude /output-toolchain \
 		--exclude /ccache --exclude /out /src/ /work/os/
 	cd /work/os
@@ -47,9 +49,16 @@ docker run --rm --name art-os-build -e ART_RELEASE="${ART_RELEASE:-}" -v art-con
 	tidy
 	# If something else runs out of memory at full speed, carry on from there with fewer
 	make >>"$log" 2>&1 || { echo "Trying again with fewer jobs"; run br "$few"; }
-	gzip -1 -c output/images/sdcard.img >/out/art-console-sdcard.img.gz.part
-	mv /out/art-console-sdcard.img.gz.part /out/art-console-sdcard.img.gz
+	rm -f "/out/$NAME.json"
+	gzip -1 -c output/images/sdcard.img >"/out/$NAME.img.gz.part"
+	mv "/out/$NAME.img.gz.part" "/out/$NAME.img.gz"
+	page=output/target/usr/share/art-console/page
+	printf "{\"version\": \"%s\", \"build\": \"%s\", \"release\": %s, \"keys\": [%s], \"sha256\": \"%s\"}\n" \
+		"$(head -n 1 $page/version)" "$(sed -n s/^BUILD_ID=//p output/target/usr/lib/os-release)" \
+		"$(grep -q ^VARIANT_ID=release output/target/usr/lib/os-release && echo true || echo false)" \
+		"$(sed "s/.*/\"&\"/" $page/update.pub | paste -sd,)" \
+		"$(sha256sum "/out/$NAME.img.gz" | cut -d" " -f1)" >"/out/$NAME.json"
 	cp output/.config /out/config
 ' build "$@"
-shasum -a 256 out/art-console-sdcard.img.gz
-ls -lh out/art-console-sdcard.img.gz
+cat "out/$name.json"
+ls -lh "out/$name.img.gz"

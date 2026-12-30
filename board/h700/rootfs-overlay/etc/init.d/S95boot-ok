@@ -1,12 +1,29 @@
 #!/bin/sh
-# Tells the bootloader that this system starts, once the menu has been up for a while
+# Tells the bootloader that this system starts, once the menu has been up for a while. In one that
+# an update just installed, the owner page has to be up too, or nobody could update it again. If
+# it isn't, this restarts the console: the bootloader goes back to the old system after three tries.
+new=/boot/new-update
+
+good() {
+	[ -e /run/art-console/menu-ready ] || return 1
+	[ ! -e "$new" ] || grep -q ' 0A0A0A0A:0050 ' /proc/net/tcp # 10.10.10.10, port 80
+}
+
+check() {
+	for _ in $(seq 60); do good && break; sleep 1; done
+	good || { echo "the menu or the owner page didn't start"; return 1; }
+	sleep 5
+	good && python3 -B /usr/share/art-console/boot_ok.py
+}
+
 case "$1" in
 start)
 	(
-		for _ in $(seq 60); do [ -e /run/art-console/menu-ready ] && break; sleep 1; done
-		[ -e /run/art-console/menu-ready ] || { echo "the menu didn't start"; exit 1; }
-		sleep 5
-		python3 -B /usr/share/art-console/boot_ok.py
+		if check; then
+			[ ! -e "$new" ] || { rm -f "$new" /userdata/system/update.json; sync; }
+		elif [ -e "$new" ]; then
+			reboot
+		fi
 	) < /dev/null > /var/log/boot-ok.log 2>&1 &
 	;;
 esac

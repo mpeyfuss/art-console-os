@@ -16,7 +16,7 @@ On a Mac with Docker, and [art-console](https://github.com/mpeyfuss/art-console)
 docker/build.sh
 ```
 
-This makes `out/art-console-sdcard.img.gz`, to write to a card of at least 6 GB with balenaEtcher.
+This makes `out/art-console-sdcard.img.gz` (`-release` with `ART_RELEASE=1`), to write to a card of at least 6 GB with balenaEtcher.
 The first build takes hours and about 25 GB in the Docker volume `art-console-os`; later ones take
 minutes. After changing kernel or U-Boot settings or patches, run `docker/build.sh linux-dirclean`
 or `docker/build.sh uboot-dirclean`.
@@ -36,7 +36,7 @@ or `docker/build.sh uboot-dirclean`.
 | Partition | Holds |
 | --- | --- |
 | 1 `ART-BOOT` | `bootlog.txt`, written after each start, and the bootloader's settings |
-| 2, 3 | Two copies of the system. The second is empty until there are updates. |
+| 2, 3 | Two copies of the system. The owner page installs an update over the one that isn't running. |
 | 4 `ART-DATA` | `/userdata`: the owner's art and saves. Made on the first start. |
 
 Writing the image to a card again keeps what's on `ART-DATA`.
@@ -44,5 +44,6 @@ Writing the image to a card again keeps what's on `ART-DATA`.
 ## Before selling one
 
 - Build with `ART_RELEASE=1`. Any other build lets root in over USB without a password.
-- There are no updates yet, other than writing the card again. The second system partition is for them.
+- Create the key that updates are signed with first (art-console's `tools/release.py`). A console only
+  accepts updates signed with the key it was built with.
 - `make legal-info` collects the licenses and source we have to offer buyers.

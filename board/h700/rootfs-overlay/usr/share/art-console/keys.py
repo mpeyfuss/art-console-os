@@ -24,6 +24,7 @@ RUN = Path("/run/art-console")
 LEVELS = Path("/userdata/system/levels.txt")
 LIGHT = Path("/sys/class/backlight/backlight")
 SHOWING = RUN / "showing"  # there while the menu has a work up
+UPDATING = RUN / "updating"  # there while the owner page installs an update, which sleep would stop
 KEYS = {
     e.BTN_DPAD_UP: e.KEY_UP,
     e.BTN_DPAD_DOWN: e.KEY_DOWN,
@@ -238,7 +239,7 @@ class Idle:
 
     def look(self):
         now = time.monotonic()
-        if not on_battery():
+        if not on_battery() or UPDATING.exists():
             self.since = now
         elif self.dark:
             if now - self.since >= OFF_AFTER_DARK:
@@ -305,14 +306,14 @@ def main():
             if empty():
                 power_off("the battery is empty")
             # Closed before this started, so there was no event
-            if lid and since_boot() > STARTING and closed(lid):
+            if lid and since_boot() > STARTING and closed(lid) and not UPDATING.exists():
                 sleep_until_open(lid)
                 idle.start_over()
             idle.look()
             look_at = time.monotonic() + TICK
         for device in ready:
             for event in device.read():
-                if event.type == e.EV_SW and event.code == e.SW_LID and event.value and closed(lid):
+                if event.type == e.EV_SW and event.code == e.SW_LID and event.value and closed(lid) and not UPDATING.exists():
                     if levels.save_at is not None:
                         levels.save()
                     sleep_until_open(lid)

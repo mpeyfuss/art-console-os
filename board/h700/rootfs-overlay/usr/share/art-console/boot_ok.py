@@ -6,17 +6,20 @@ other system, which is how a broken update undoes itself.
 
 U-Boot keeps its settings twice on ART-BOOT: a CRC32, a counter, then name=value entries. The
 copy with the higher counter is current, and the other is written, so a power cut can't lose both.
+The owner page's update.py uses this to switch to the system it installed.
 """
 
 import os
 import re
 import subprocess
+import tempfile
 import zlib
+from contextlib import contextmanager
 from pathlib import Path
 
 SIZE = 0x10000  # CONFIG_ENV_SIZE
 FILES = ("uboot.env", "uboot-redund.env")
-MOUNT = Path("/run/art-console/boot")
+RUN = Path("/run/art-console")
 
 
 def parse(data):
@@ -45,35 +48,50 @@ def newest(copies):
     return int(b > a)
 
 
-def mark(folder, slot):
+def change(folder, wanted):
+    """Set these values. Returns whether anything changed, or None if there are no settings yet."""
     copies = [parse(p.read_bytes()) if (p := folder / name).is_file() else None for name in FILES]
     now = newest(copies)
     if now is None:
-        return "U-Boot has no settings here yet"
+        return None
     counter, values = copies[now]
-    wanted = values | {b"BOOT_ORDER": b"A B" if slot == "A" else b"B A", b"BOOT_%b_LEFT" % slot.encode(): b"3"}
+    wanted = values | {name.encode(): value.encode() for name, value in wanted.items()}
     if wanted == values:
-        return f"system {slot} was already marked"
+        return False
     file = folder / FILES[1 - now]
     with open(file, "wb") as f:
         f.write(pack((counter + 1) % 256, wanted))
         f.flush()
         os.fsync(f.fileno())
-    return f"system {slot} marked as starting properly"
+    return True
+
+
+@contextmanager
+def settings():
+    """ART-BOOT, where they are."""
+    listed = subprocess.run(["blkid"], capture_output=True, text=True, check=False).stdout
+    device = next(line.split(":")[0] for line in listed.splitlines() if 'LABEL="ART-BOOT"' in line)
+    folder = Path(tempfile.mkdtemp(prefix="boot-", dir=RUN))
+    try:
+        subprocess.run(["mount", "-t", "vfat", device, folder], check=True)
+        try:
+            yield folder
+        finally:
+            subprocess.run(["umount", folder], check=True)
+    finally:
+        folder.rmdir()
 
 
 def main():
     found = re.search(r"root=PARTUUID=41525443-0([23])", Path("/proc/cmdline").read_text())
     if not found:
         raise SystemExit("can't tell which system this is")
-    listed = subprocess.run(["blkid"], capture_output=True, text=True, check=False).stdout
-    device = next(line.split(":")[0] for line in listed.splitlines() if 'LABEL="ART-BOOT"' in line)
-    MOUNT.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["mount", "-t", "vfat", device, MOUNT], check=True)
-    try:
-        print(mark(MOUNT, "A" if found[1] == "2" else "B"))
-    finally:
-        subprocess.run(["umount", MOUNT], check=True)
+    slot, other = ("A", "B") if found[1] == "2" else ("B", "A")
+    with settings() as folder:
+        changed = change(folder, {"BOOT_ORDER": f"{slot} {other}", f"BOOT_{slot}_LEFT": "3"})
+    if changed is None:
+        raise SystemExit("U-Boot has no settings here yet")
+    print(f"system {slot} {'marked as starting properly' if changed else 'was already marked'}")
 
 
 if __name__ == "__main__":

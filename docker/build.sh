@@ -15,7 +15,7 @@ docker/content.sh
 docker build -q -t art-console-os docker >/dev/null
 mkdir -p out
 name="art-console-sdcard${ART_RELEASE:+-release}"
-docker run --rm --name art-os-build -e ART_RELEASE="${ART_RELEASE:-}" -e NAME="$name" -v art-console-os:/work -v "$PWD:/src:ro" -v "$PWD/out:/out" art-console-os bash -euc '
+docker run --rm --name art-os-build -e ART_RELEASE="${ART_RELEASE:-}" -e NAME="$name" -e OS="$(git describe --always --abbrev=12 --exclude "*" --dirty=+)" -v art-console-os:/work -v "$PWD:/src:ro" -v "$PWD/out:/out" art-console-os bash -euc '
 	rsync -a --delete --exclude "/buildroot-*" --exclude /dl --exclude /output --exclude /output-toolchain \
 		--exclude /ccache --exclude /out /src/ /work/os/
 	cd /work/os
@@ -53,10 +53,10 @@ docker run --rm --name art-os-build -e ART_RELEASE="${ART_RELEASE:-}" -e NAME="$
 	gzip -1 -c output/images/sdcard.img >"/out/$NAME.img.gz.part"
 	mv "/out/$NAME.img.gz.part" "/out/$NAME.img.gz"
 	page=output/target/usr/share/art-console/page
-	printf "{\"version\": \"%s\", \"build\": \"%s\", \"release\": %s, \"keys\": [%s], \"sha256\": \"%s\"}\n" \
+	printf "{\"version\": \"%s\", \"build\": \"%s\", \"release\": %s, \"os\": \"%s\", \"sha256\": \"%s\"}\n" \
 		"$(head -n 1 $page/version)" "$(sed -n s/^BUILD_ID=//p output/target/usr/lib/os-release)" \
 		"$(grep -q ^VARIANT_ID=release output/target/usr/lib/os-release && echo true || echo false)" \
-		"$(sed "s/.*/\"&\"/" $page/update.pub | paste -sd,)" \
+		"$OS" \
 		"$(sha256sum "/out/$NAME.img.gz" | cut -d" " -f1)" >"/out/$NAME.json"
 	cp output/.config /out/config
 ' build "$@"

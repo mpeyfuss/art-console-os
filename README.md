@@ -44,6 +44,6 @@ Writing the image to a card again keeps what's on `ART-DATA`.
 ## Before selling one
 
 - Build with `ART_RELEASE=1`. Any other build lets root in over USB without a password.
-- Create the key that updates are signed with first (art-console's `tools/release.py`). A console only
-  accepts updates signed with the key it was built with.
+- Keep the key that signs updates (art-console's `tools/release.py`). A console only accepts updates
+  signed with a key it was built with.
 - `make legal-info` collects the licenses and source we have to offer buyers.

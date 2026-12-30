@@ -16,10 +16,14 @@ On a Mac with Docker, and [art-console](https://github.com/mpeyfuss/art-console)
 docker/build.sh
 ```
 
-This makes `out/art-console-sdcard.img.gz` (`-release` with `ART_RELEASE=1`), to write to a card of at least 6 GB with balenaEtcher.
+This makes the development image `out/art-console-sdcard.img.gz`. For production, run
+`ART_RELEASE=1 docker/build.sh` to make `out/art-console-sdcard-release.img.gz`. Use an 8 GB
+or larger card. In art-console, `uv run console` starts in Production mode. Press **M** to
+switch modes before building or writing a card.
+
 The first build takes hours and about 25 GB in the Docker volume `art-console-os`; later ones take
 minutes. After changing kernel or U-Boot settings or patches, run `docker/build.sh linux-dirclean`
-or `docker/build.sh uboot-dirclean`.
+or `docker/build.sh uboot-dirclean`. See [hardware and build notes](docs/hardware.md).
 
 ## Layout
 
@@ -40,7 +44,10 @@ or `docker/build.sh uboot-dirclean`.
 | 2, 3 | Two copies of the system. The owner page installs an update over the one that isn't running. |
 | 4 `ART-DATA` | `/userdata`: the owner's art and saves. Made on the first start. |
 
-Writing the image to a card again keeps what's on `ART-DATA`.
+Writing the image to a card again keeps what's on `ART-DATA`. For a new installation,
+use a blank card. If the data partition cannot be identified and its first MiB is
+unreadable or contains data, startup leaves it alone. The menu and owner page require
+a mounted data partition. Check `bootlog.txt` on `ART-BOOT` for diagnostics.
 
 ## Before selling one
 

@@ -2,6 +2,7 @@
 # The menu. Early, so it's up before Wi-Fi and the rest.
 case "$1" in
 start)
+	grep -q ' /userdata ext4 ' /proc/mounts || exit 1
 	mkdir -p /run/art-console
 	# The menu draws over the logo, so keep it for the way out
 	[ -e /run/art-console/logo ] || cat /dev/fb0 > /run/art-console/logo

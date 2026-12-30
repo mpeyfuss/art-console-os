@@ -35,8 +35,29 @@ if ! blkid | grep '^'"$disk"'p' | grep -q ' TYPE="ext4"'; then
 	exit 1
 fi
 
-# Lazy tables, so a big card doesn't hold up the first start
-format() {
+# BusyBox blkid can report nothing even on a read error. Require a complete, erased
+# first MiB (including the ext4 superblock) before initializing either a new or
+# interrupted first boot. Leave anything ambiguous alone.
+prepare() {
+	info="$(blkid "$part")" || { log "cannot probe $part"; exit 1; }
+	case "$info" in
+		*"LABEL=\"$LABEL\""*) log "kept $LABEL on $part"; return 0 ;;
+		"") ;;
+		*) log "unexpected filesystem on $part, left alone"; exit 1 ;;
+	esac
+	if ! python3 -B - "$part" <<'PY'
+import sys
+
+size = 1 << 20
+with open(sys.argv[1], "rb") as source:
+    header = source.read(size)
+sys.exit(header != bytes(size) and header != b"\xff" * size)
+PY
+	then
+		log "cannot confirm $part is blank, left alone"
+		exit 1
+	fi
+	# Lazy tables, so a big card doesn't hold up the first start
 	mke2fs -q -F -t ext4 -m 0 -L "$LABEL" -E lazy_itable_init=1,lazy_journal_init=1 "$part" ||
 		{ log "formatting $part failed"; exit 1; }
 	sync
@@ -46,8 +67,8 @@ format() {
 # A fourth partition has someone's files on it, so it's never formatted. The exception is ours
 # with nothing on it at all, from a first start that the power went out on.
 if [ -e "$sys/${name}p4" ]; then
-	if [ "$(cat "$sys/${name}p4/start")" = "$START" ] && [ -b "$part" ] && ! blkid "$part" | grep -q ' TYPE="'; then
-		format
+	if [ "$(cat "$sys/${name}p4/start")" = "$START" ] && [ -b "$part" ]; then
+		prepare
 		exit 0
 	fi
 	log "$disk already has a fourth partition, so it was left alone"
@@ -84,8 +105,4 @@ until [ -b "$part" ]; do
 	usleep 100000
 done
 
-if blkid "$part" | grep -q "LABEL=\"$LABEL\""; then
-	log "kept the $LABEL already on $part"
-	exit 0
-fi
-format
+prepare

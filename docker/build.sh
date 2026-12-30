@@ -11,13 +11,17 @@
 # ignore upper and lower case, which breaks the kernel's source, so it can't be built in here.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+case "${ART_RELEASE:-}" in
+	""|0) ART_RELEASE=; name=art-console-sdcard ;;
+	1) name=art-console-sdcard-release ;;
+	*) echo "ART_RELEASE must be 1 for production or 0 for development." >&2; exit 1 ;;
+esac
 docker/content.sh
 docker build -q -t art-console-os docker >/dev/null
 mkdir -p out
-name="art-console-sdcard${ART_RELEASE:+-release}"
 docker run --rm --name art-os-build -e ART_RELEASE="${ART_RELEASE:-}" -e NAME="$name" -e OS="$(git describe --always --abbrev=12 --exclude "*" --dirty=+)" -v art-console-os:/work -v "$PWD:/src:ro" -v "$PWD/out:/out" art-console-os bash -euc '
 	rsync -a --delete --exclude "/buildroot-*" --exclude /dl --exclude /output --exclude /output-toolchain \
-		--exclude /ccache --exclude /out /src/ /work/os/
+		--exclude /ccache --exclude /out --exclude /.claude --exclude /CLAUDE.local.md /src/ /work/os/
 	cd /work/os
 	log=/work/build.log
 	br() { make -C buildroot-2026.08.1 O="$PWD/output" BR2_EXTERNAL="$PWD" BR2_DL_DIR="$PWD/dl" "$@"; }

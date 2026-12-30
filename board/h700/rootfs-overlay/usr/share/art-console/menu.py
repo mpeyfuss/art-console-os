@@ -422,7 +422,7 @@ class Menu:
     def run(self):
         pygame.key.set_repeat(350, 110)
         self.draw()
-        (RUN / "menu-ready").touch()
+        (RUN / "menu-ready").write_text(str(os.getpid()))
         while True:
             event = pygame.event.wait(1000)
             changed = self.reload.wanted.is_set()

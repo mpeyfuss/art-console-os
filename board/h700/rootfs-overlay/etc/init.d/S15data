@@ -8,7 +8,7 @@ start)
 	[ -n "$dev" ] || { /usr/sbin/data-partition && dev="$(/usr/sbin/cards data)"; }
 	[ -n "$dev" ] || { echo "S15data: no ART-DATA" > /dev/kmsg; exit 1; }
 	# Replays the journal after a power cut, and repairs what that leaves
-	e2fsck -p "$dev" > /run/fsck-data.log 2>&1
+	e2fsck -p "$dev" > /run/fsck-data.log 2>&1 || [ "$?" -eq 1 ] || exit 1
 	mkdir -p /userdata
 	mount -t ext4 -o noatime "$dev" /userdata || exit 1
 	mkdir -p /userdata/system/logs /userdata/saves/pygame /userdata/roms/art

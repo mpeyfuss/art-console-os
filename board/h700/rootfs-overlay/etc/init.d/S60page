@@ -2,6 +2,7 @@
 # The owner page, at http://10.10.10.10 on the USB cable
 case "$1" in
 start)
+	grep -q ' /userdata ext4 ' /proc/mounts || exit 1
 	python3 -B /usr/share/art-console/page/server.py < /dev/null > /var/log/page.log 2>&1 &
 	echo $! > /run/art-console/page.pid
 	;;

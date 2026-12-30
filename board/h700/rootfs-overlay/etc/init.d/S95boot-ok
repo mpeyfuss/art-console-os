@@ -5,15 +5,17 @@
 new=/boot/new-update
 
 good() {
-	[ -e /run/art-console/menu-ready ] || return 1
-	[ ! -e "$new" ] || grep -q ' 0A0A0A0A:0050 ' /proc/net/tcp # 10.10.10.10, port 80
+	menu="$(cat /run/art-console/menu-ready 2>/dev/null)" || return 1
+	[ -n "$menu" ] && [ "$menu" = "$(cat /run/art-console/menu.pid)" ] && kill -0 "$menu" 2>/dev/null || return 1
+	[ ! -e "$new" ] || grep -q ' 0A0A0A0A:0050 00000000:0000 0A ' /proc/net/tcp # listening on 10.10.10.10:80
 }
 
 check() {
 	for _ in $(seq 60); do good && break; sleep 1; done
 	good || { echo "the menu or the owner page didn't start"; return 1; }
+	first="$menu"
 	sleep 5
-	good && python3 -B /usr/share/art-console/boot_ok.py
+	good && [ "$menu" = "$first" ] && python3 -B /usr/share/art-console/boot_ok.py
 }
 
 case "$1" in

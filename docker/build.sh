@@ -39,6 +39,8 @@ docker run --rm --name art-os-build -e ART_RELEASE="${ART_RELEASE:-}" -e NAME="$
 	# renamed would stay in the image
 	rm -rf output/target/usr/share/art-console
 	run make config
+	br -s show-info 2>/dev/null >/work/info.json
+	/src/docker/licenses.py check /work/info.json licenses/system.json || [ -z "$ART_RELEASE" ]
 	for target in "$@"; do
 		run br "$target"
 	done

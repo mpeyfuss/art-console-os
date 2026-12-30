@@ -28,6 +28,7 @@ or `docker/build.sh uboot-dirclean`.
 - `board/h700/rootfs-overlay/etc/init.d/`: what starts, in order.
 - `board/h700/patches/linux/0023-*`: the RG SP.
 - `configs/common.config`, `board/h700/buildroot.config`: the programs in it, and every version.
+- `licenses/`: the license of every program, made by `docker/licenses.sh`.
 - `docker/content.sh`: collects the games, Meet, fonts and owner page from art-console (its `tools/content.sh`). The version is
   art-console's, from its last tag.
 
@@ -46,4 +47,6 @@ Writing the image to a card again keeps what's on `ART-DATA`.
 - Build with `ART_RELEASE=1`. Any other build lets root in over USB without a password.
 - Keep the key that signs updates (art-console's `tools/release.py`). A console only accepts updates
   signed with a key it was built with.
-- `make legal-info` collects the licenses and source we have to offer buyers.
+- After changing a program, its version or its patches, run `docker/licenses.sh`, commit `licenses/`,
+  and run `docker/licenses.sh publish`. The owner page shows the licenses, and links to the source,
+  which some of them say we have to offer. A release build stops if `licenses/` is out of date.

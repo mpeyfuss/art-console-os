@@ -1,0 +1,69 @@
+Subject: [PATCH] context_drm_egl: show nothing before the first frame
+
+mpv put a blank buffer on the screen while it got ready, so opening a video
+flashed black. The screen now keeps what was there, the video's cover, until
+the first frame is drawn.
+
+--- a/video/out/opengl/context_drm_egl.c
++++ b/video/out/opengl/context_drm_egl.c
+@@ -76,6 +76,8 @@
+ 
+     struct mpv_opengl_drm_params_v2 drm_params;
+     struct mpv_opengl_drm_draw_surface_size draw_surface_size;
++
++    bool shown; // whether the first frame has been on the screen
+ };
+ 
+ // Not general. Limited to only the formats being used in this module
+@@ -363,6 +365,26 @@
+     dequeue_bo(ctx);
+ }
+ 
++// Takes the screen with the first finished frame. Until then, it keeps what was there.
++static void show_first_frame(struct ra_ctx *ctx)
++{
++    struct priv *p = ctx->priv;
++
++    eglSwapBuffers(p->egl.display, p->egl.surface);
++    struct gbm_bo *bo = gbm_surface_lock_front_buffer(p->gbm.surface);
++    if (!bo) {
++        MP_ERR(ctx->vo, "Couldn't lock front buffer\n");
++        return;
++    }
++    enqueue_bo(ctx, bo);
++    update_framebuffer_from_bo(ctx, bo);
++    p->shown = true;
++    if (!vo_drm_acquire_crtc(ctx->vo->drm)) {
++        MP_ERR(ctx->vo, "Failed to set CRTC: %s\n", mp_strerror(errno));
++    }
++    swapchain_step(ctx); // the blank buffer from drm_egl_init()
++}
++
+ static void drm_egl_swap_buffers(struct ra_ctx *ctx)
+ {
+     struct priv *p = ctx->priv;
+@@ -371,6 +393,11 @@
+     if (!drm->atomic_context->request) {
+         drm->atomic_context->request = drmModeAtomicAlloc();
+         p->drm_params.atomic_request_ptr = &drm->atomic_context->request;
++    }
++
++    if (!p->shown) {
++        show_first_frame(ctx);
++        return;
+     }
+ 
+     if (!drm->active)
+@@ -603,12 +630,6 @@
+         goto err;
+     }
+ 
+-    if (!vo_drm_acquire_crtc(ctx->vo->drm)) {
+-        MP_ERR(ctx, "Failed to set CRTC for connector %u: %s\n",
+-               drm->connector->connector_id, mp_strerror(errno));
+-        goto err;
+-    }
+-
+     vo_drm_set_monitor_par(ctx->vo);
+ 
+     p->drm_params.fd = drm->fd;

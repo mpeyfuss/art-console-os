@@ -136,3 +136,6 @@ reaches all four; patches named `rg35xx-sp` change only the SP.
   games came out black.
 - `sdl2/0002-kmsdrm-no-black-first-frame.patch` leaves out the empty frame SDL showed after making
   a window's surfaces again, which flashed black between the menu and a game.
+- `mpv/0001-drm-show-nothing-before-the-first-frame.patch` does the same for mpv, which showed an
+  empty frame while it got ready, so opening a video flashed black. The menu's picture of the
+  video now stays until the video starts.

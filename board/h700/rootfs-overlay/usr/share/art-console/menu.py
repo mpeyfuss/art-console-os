@@ -69,12 +69,32 @@ def read_art():
     return [item for _, _, item in sorted(found, key=lambda f: f[:2])]
 
 
+def remove_art(item):
+    """Take a work off the console for good, the way the owner page does. Returns whether it did."""
+    if (page := str(HERE / "page")) not in sys.path:
+        sys.path.append(page)
+    try:
+        from server import Library, Problem  # only now, because the menu has to start quickly
+    except ImportError as error:
+        print("remove:", error, flush=True)
+        return False
+    try:
+        Library(USERDATA).remove([item.file.relative_to(ART).as_posix()])
+    except Problem:  # The owner page already removed it
+        return True
+    except (OSError, ET.ParseError) as error:
+        print("remove:", error, flush=True)
+        return False
+    return True
+
+
 def sections():
     art = read_art()
     count = sum(item.file.name != EMPTY for item in art)
     games = [
         Item("name that xcopy", GAMES / "name that xcopy.pygame", GAMES / "name-that-xcopy/cover.png", "Art Console", "2026", "Game"),
         Item("One Line", GAMES / "one line.pygame", GAMES / "one-line/cover.png", "Art Console", "2026", "Game"),
+        Item("Swing", GAMES / "swing.pygame", GAMES / "swing/cover.png", "Art Console", "2026", "Game"),
     ]
     meet = [
         Item("Shake hands", GAMES / "shake hands.pygame", GAMES / "meet/cover.png", "Art Console", "2026", "Friends", True),
@@ -204,6 +224,8 @@ class Menu:
         self.screen = Screen()
         self.sections, self.section, self.at = sections(), 0, [0, 0, 0]
         self.inside = False
+        self.removing = None  # the work it's asking about
+        self.failed = False
         self.reload = Reload()
         self.power = battery()
         self.bluetooth_off = None  # turning it off, which takes a moment
@@ -244,6 +266,8 @@ class Menu:
         s.rule(396, 424, 2, 48)
         s.rule(496, 424, 2, 48)
         s.text(name, "display", 47, 20, 37)
+        if self.can_remove():
+            s.text("X  Remove", "bold", 20, 250, 38, right=True)
         first = min(max(0, at - ROWS // 2), max(0, len(items) - ROWS))
         for row, item in enumerate(items[first : first + ROWS]):
             y = 64 + round(ROW * row)
@@ -256,6 +280,14 @@ class Menu:
         image = s.picture(item.image, FIGURE.size) if item.image else None
         if image:
             s.surface.blit(image, image.get_rect(center=FIGURE.center))
+        if self.removing:
+            pygame.draw.rect(s.surface, HIGHLIGHT, (266, 390, 444, 32))
+            s.text("Couldn't remove it. Try again?" if self.failed else "Remove it for good?", "bold", 24, 278, 406)
+            pygame.draw.rect(s.surface, PAPER, (10, 424, 700, 46))
+            s.rule(359, 424, 2, 48)
+            s.text("A   Remove", "bold", 24, 20, 448)
+            s.text("B   Keep", "bold", 24, 373, 448)
+            return
         s.text(item.title, "mono", 23, 278, 406, width=424)
         s.text(item.by, "mono", 23, 20, 448, width=370)
         s.text(item.year, "mono", 23, 408, 448, width=86)
@@ -392,6 +424,20 @@ class Menu:
 
     # -- buttons
 
+    def can_remove(self):
+        name, items, _ = self.sections[self.section]
+        return self.inside and name == "Art" and bool(items) and items[self.at[self.section]].file.name != EMPTY
+
+    def answer(self, key):
+        """To whether to remove a work. Start doesn't count as yes, unlike elsewhere."""
+        if key == pygame.K_a:
+            if remove_art(self.removing):
+                self.refresh()
+            else:
+                self.failed = True
+        elif key in (pygame.K_b, pygame.K_ESCAPE):
+            self.removing = None
+
     def move(self, step):
         if self.inside:
             items = self.sections[self.section][1]
@@ -401,7 +447,11 @@ class Menu:
             self.section = (self.section + step) % len(self.sections)
 
     def press(self, key):
-        if key == pygame.K_UP:
+        if self.removing:
+            self.answer(key)
+        elif key == pygame.K_x and self.can_remove():
+            self.removing, self.failed = self.sections[self.section][1][self.at[self.section]], False
+        elif key == pygame.K_UP:
             self.move(-1)
         elif key == pygame.K_DOWN:
             self.move(1)
@@ -416,6 +466,7 @@ class Menu:
 
     def refresh(self):
         self.reload.wanted.clear()
+        self.removing = None  # the list may have changed under the question
         self.sections = sections()
         self.at = [min(at, max(0, len(items) - 1)) for at, (_, items, _) in zip(self.at, self.sections)]
         if not self.sections[self.section][1]:
@@ -437,7 +488,9 @@ class Menu:
                     return
                 if event.type == pygame.KEYDOWN:
                     self.press(event.key)
-                    pygame.key.set_repeat(350, 110)  # opening the screen again forgets it
+                    # Opening the screen again forgets it. Off for a question, so that holding A to
+                    # remove a work doesn't go on to open the next one.
+                    pygame.key.set_repeat(*(() if self.removing else (350, 110)))
                 changed = True
                 event = pygame.event.poll()
             if changed:

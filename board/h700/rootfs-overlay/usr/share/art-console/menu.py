@@ -4,7 +4,7 @@ Everything draws straight to the screen, so only one program can have it at a ti
 lets go of it while a game or a video runs, and takes it back afterward.
 """
 
-import json
+import math
 import os
 import select
 import signal
@@ -32,6 +32,11 @@ PAPER, INK, HIGHLIGHT = (255, 255, 255), (0, 0, 0), (255, 229, 0)
 FIGURE = pygame.Rect(280, 23, 418, 350)
 ROWS = 10  # in a list
 ROW = 35.8
+MOST_ZOOM = 4  # stills are kept at up to twice the screen, so they're sharp up to 2
+ZOOM_SPEED = 2  # doublings a second
+PAN_SPEED = 480  # pixels a second
+# What moves a work while it's held: in, out, right, left, down and up. R2 is S and L2 is M.
+STEER = (pygame.K_s, pygame.K_m, pygame.K_RIGHT, pygame.K_LEFT, pygame.K_DOWN, pygame.K_UP)
 FACES = {
     "display": "HostGrotesk-Display.ttf",
     "bold": "HostGrotesk-SemiBold.ttf",
@@ -120,6 +125,42 @@ def battery():
     return None, False
 
 
+class View:
+    """How far into a work the screen is, and where. size is the work's, in any unit."""
+
+    def __init__(self, size):
+        k = min(SIZE[0] / size[0], SIZE[1] / size[1])
+        self.fit = (size[0] * k, size[1] * k)
+        self.reset()
+
+    def reset(self):
+        self.zoom = 1.0
+        self.at = (0.0, 0.0)  # the middle of the screen, from the work's middle, as a part of its size
+
+    def size(self):
+        return self.fit[0] * self.zoom, self.fit[1] * self.zoom
+
+    def room(self):
+        """How far it can go from the middle each way. None if all of it fits."""
+        return [max(0, size - screen) / 2 / size for size, screen in zip(self.size(), SIZE)]
+
+    def move(self, held, seconds):
+        """held is whether each button in STEER is. Returns whether that changed anything."""
+        before = self.zoom, self.at
+        closer, right, down = (a - b for a, b in zip(held[::2], held[1::2]))
+        self.zoom = min(max(self.zoom * 2 ** (closer * ZOOM_SPEED * seconds), 1.0), MOST_ZOOM)
+        self.at = tuple(
+            min(max(at + step * PAN_SPEED * seconds / size, -room), room)
+            for at, step, size, room in zip(self.at, (right, down), self.size(), self.room())
+        )
+        return (self.zoom, self.at) != before
+
+    def for_mpv(self):
+        """The same, as mpv's commands. Its align goes from -1 to 1, from one edge to the other."""
+        x, y = (at / room if room else 0 for at, room in zip(self.at, self.room()))
+        return f"set video-zoom {math.log2(self.zoom):.4f}; set video-align-x {x:.4f}; set video-align-y {y:.4f}"
+
+
 class Screen:
     def __init__(self):
         self.fonts, self.pictures = {}, {}
@@ -171,20 +212,22 @@ class Screen:
         pygame.draw.rect(self.surface, INK, (8, 8, 704, 464), 2)
 
     def picture(self, file, size):
-        """The picture at that size, or None. Keeps the last few."""
+        """The picture, fitted to that size, or as it is for None. None if it can't be read.
+        Keeps the last few."""
         try:
             key = (file, file.stat().st_mtime_ns, size)
             if key not in self.pictures:
                 image = pygame.image.load(str(file))
-                k = min(size[0] / image.get_width(), size[1] / image.get_height())
-                new = (max(1, round(image.get_width() * k)), max(1, round(image.get_height() * k)))
-                if new != image.get_size():
-                    if image.get_bitsize() < 24:
-                        # Not convert_alpha(), which needs the screen
-                        deep = pygame.Surface(image.get_size(), pygame.SRCALPHA, 32)
-                        deep.blit(image, (0, 0))
-                        image = deep
-                    image = pygame.transform.smoothscale(image, new)
+                if image.get_bitsize() < 24:  # which can't be scaled smoothly
+                    # Not convert_alpha(), which needs the screen
+                    deep = pygame.Surface(image.get_size(), pygame.SRCALPHA, 32)
+                    deep.blit(image, (0, 0))
+                    image = deep
+                if size:
+                    k = min(size[0] / image.get_width(), size[1] / image.get_height())
+                    new = (max(1, round(image.get_width() * k)), max(1, round(image.get_height() * k)))
+                    if new != image.get_size():
+                        image = pygame.transform.smoothscale(image, new)
                 while len(self.pictures) >= 6:
                     self.pictures.pop(next(iter(self.pictures)))
                 self.pictures[key] = image
@@ -334,7 +377,8 @@ class Menu:
                 self.bluetooth_off = subprocess.Popen(["/usr/sbin/bluetooth", "off"], stdout=subprocess.DEVNULL)
 
     def look(self):
-        """Show the works full screen. Left and right go through them, and B goes back."""
+        """Show the works full screen. Left and right go through them, and B goes back. R2 and L2
+        zoom in and out. While zoomed in, the arrows move around, and B shows all of it again."""
         items = self.sections[self.section][1]
         SHOWING.touch()
         try:
@@ -348,28 +392,73 @@ class Menu:
             SHOWING.unlink(missing_ok=True)
 
     def draw_work(self, item):
-        """The work on black. For a video, how it starts."""
+        """The work on black. For a video, how it starts. Returns a view of all of it."""
         s = self.screen
         s.surface.fill(INK)
         file = item.image if item.file.suffix == ".mp4" else item.file
         image = s.picture(file, SIZE) if file else None
         if image:
             s.surface.blit(image, image.get_rect(center=(360, 240)))
+        return View(image.get_size() if image else SIZE)
+
+    def draw_part(self, item, view):
+        """The part of a still that's in view, from the file's own pixels."""
+        s = self.screen
+        image = s.picture(item.file, None) if view.zoom > 1 else None
+        if not image:
+            self.draw_work(item)
+            return
+        parts, sizes, corners = [], [], []
+        for pixels, size, at, screen in zip(image.get_size(), view.size(), view.at, SIZE):
+            k = size / pixels
+            corner = screen / 2 - (0.5 + at) * size  # where the whole work would start
+            first = max(0, math.floor(-corner / k))
+            last = min(pixels, math.ceil((screen - corner) / k))
+            parts.append((first, last - first))
+            start = round(corner + first * k)
+            corners.append(start)
+            sizes.append(max(1, round(corner + last * k) - start))
+        part = image.subsurface((parts[0][0], parts[1][0], parts[0][1], parts[1][1]))
+        s.surface.fill(INK)
+        s.surface.blit(pygame.transform.smoothscale(part, sizes), corners)
 
     def see(self, item):
-        self.draw_work(item)
+        view = self.draw_work(item)
         self.screen.show()
+        clock, moving = pygame.time.Clock(), False
         while True:
-            event = pygame.event.wait()
-            if event.type == pygame.QUIT:
-                raise SystemExit
-            if event.type == pygame.KEYDOWN:
-                if event.key in (pygame.K_b, pygame.K_ESCAPE):
-                    return 0
-                if event.key in (pygame.K_RIGHT, pygame.K_DOWN, pygame.K_r):
+            for event in pygame.event.get() if moving else [pygame.event.wait()]:
+                if event.type == pygame.QUIT:
+                    raise SystemExit
+                if event.type != pygame.KEYDOWN:
+                    continue
+                if event.key == pygame.K_r:
                     return 1
-                if event.key in (pygame.K_LEFT, pygame.K_UP, pygame.K_l):
+                if event.key == pygame.K_l:
                     return -1
+                if event.key in (pygame.K_b, pygame.K_ESCAPE):
+                    if view.zoom == 1:
+                        return 0
+                    view.reset()
+                    self.draw_work(item)
+                    self.screen.show()
+                elif view.zoom > 1 or moving:  # moving, in case it just zoomed out with an arrow held
+                    continue
+                elif event.key in (pygame.K_RIGHT, pygame.K_DOWN):
+                    return 1
+                elif event.key in (pygame.K_LEFT, pygame.K_UP):
+                    return -1
+            pressed = pygame.key.get_pressed()
+            held = [pressed[key] for key in STEER]
+            if not any(held):
+                moving = False
+                continue
+            # The time since the last step, but not since before the button, or while a file is read
+            seconds = clock.tick(60) / 1000
+            if view.move(held, min(seconds, 0.05) if moving else 1 / 60):
+                self.draw_part(item, view)
+                self.screen.show()
+            moving = True
 
     def watch(self, item):
         """A video, played by mpv. mpv can't see the buttons, so this reads them for it."""
@@ -378,29 +467,47 @@ class Menu:
         command = [
             "mpv", "--no-config", "--vo=gpu", "--gpu-context=drm", "--profile=fast", "--hwdec=no",
             "--loop-file=inf", "--osd-level=0", "--no-input-terminal", "--no-input-default-bindings",
-            "--background-color=#000000", "--msg-level=all=warn,vo=info", f"--input-ipc-server={control}", "--", str(item.file),
+            "--video-recenter=yes", "--background-color=#000000", "--msg-level=all=warn,vo=info",
+            f"--input-ipc-server={control}", "--", str(item.file),
         ]  # fmt: skip
 
         def buttons(app):
             from evdev import InputDevice, ecodes
 
             keyboard = InputDevice((RUN / "keyboard").read_text())
-            steps = {ecodes.KEY_RIGHT: 1, ecodes.KEY_DOWN: 1, ecodes.KEY_R: 1}
-            steps |= {ecodes.KEY_LEFT: -1, ecodes.KEY_UP: -1, ecodes.KEY_L: -1, ecodes.KEY_B: 0}
+            steps = {ecodes.KEY_R: 1, ecodes.KEY_L: -1}
+            arrows = {ecodes.KEY_RIGHT: 1, ecodes.KEY_DOWN: 1, ecodes.KEY_LEFT: -1, ecodes.KEY_UP: -1}
+            steer = [ecodes.KEY_S, ecodes.KEY_M, ecodes.KEY_RIGHT, ecodes.KEY_LEFT, ecodes.KEY_DOWN, ecodes.KEY_UP]
+            shown, then, moving = view.for_mpv(), 0, False
             while app.poll() is None:
-                if not select.select([keyboard], [], [], 0.25)[0]:
-                    continue
-                for event in keyboard.read():
+                # Often while something is moving, or mpv wasn't ready to hear about it
+                wait = 1 / 30 if moving or view.for_mpv() != shown else 0.25
+                ready = select.select([keyboard], [], [], wait)[0]
+                for event in keyboard.read() if ready else ():
                     if event.type != ecodes.EV_KEY or event.value != 1:
                         continue
-                    if event.code in steps:
-                        self.draw_after(steps[event.code])
-                        return steps[event.code]
+                    step = steps.get(event.code)
+                    if view.zoom == 1:
+                        step = arrows.get(event.code, step)
+                    if event.code == ecodes.KEY_B:
+                        if view.zoom == 1:
+                            step = 0
+                        view.reset()
+                    if step is not None:
+                        self.draw_after(step)
+                        return step
                     if event.code == ecodes.KEY_A:
-                        self.pause(control)
+                        self.tell(control, "cycle pause")
+                down, now = keyboard.active_keys(), time.monotonic()
+                held = [key in down for key in steer]
+                if any(held):
+                    view.move(held, min(now - then, 0.1) if moving else 1 / 30)
+                moving, then = any(held), now
+                if (wanted := view.for_mpv()) != shown and self.tell(control, wanted):
+                    shown = wanted
             return 0
 
-        self.draw_work(item)
+        view = self.draw_work(item)
         self.screen.show()
         return self.lend_screen(command, buttons) or 0
 
@@ -413,15 +520,25 @@ class Menu:
             self.draw_list()
         self.screen.leave(self.screen.surface)
 
-    def pause(self, control):
+    def tell(self, control, commands):
+        """Have mpv do this. Returns whether it has, because it takes a moment to start."""
         try:
             with socket.socket(socket.AF_UNIX) as s:
                 s.settimeout(1)
                 s.connect(str(control))
-                s.sendall(json.dumps({"command": ["cycle", "pause"]}).encode() + b"\n")
-                s.recv(256)
+                # It does a line of commands in one go, but only answers JSON, so ask it something after
+                s.sendall(commands.encode() + b'\n{"command": ["get_property", "pause"]}\n')
+                answer = b""
+                while b'"error"' not in answer:  # also there when it worked. Events come first
+                    if not (more := s.recv(4096)):
+                        return False
+                    answer += more
+                return True
+        except (FileNotFoundError, ConnectionRefusedError):
+            return False
         except OSError as error:
-            print("pause:", error, flush=True)
+            print("mpv:", error, flush=True)
+            return False
 
     # -- buttons
 

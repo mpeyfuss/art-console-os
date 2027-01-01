@@ -95,6 +95,7 @@ def sections():
         Item("name that xcopy", GAMES / "name that xcopy.pygame", GAMES / "name-that-xcopy/cover.png", "Art Console", "2026", "Game"),
         Item("One Line", GAMES / "one line.pygame", GAMES / "one-line/cover.png", "Art Console", "2026", "Game"),
         Item("Swing", GAMES / "swing.pygame", GAMES / "swing/cover.png", "Art Console", "2026", "Game"),
+        Item("Paper Cut", GAMES / "paper cut.pygame", GAMES / "paper-cut/cover.png", "Art Console", "2026", "Game"),
     ]
     meet = [
         Item("Shake hands", GAMES / "shake hands.pygame", GAMES / "meet/cover.png", "Art Console", "2026", "Friends", True),
